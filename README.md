@@ -56,7 +56,7 @@ console.log(snapshot.accountValue, snapshot.positions.length);
 
 ## Underlying SDK
 
-Built with [`@siebly/hyperliquid-api`](https://siebly.io/sdk/hyperliquid/javascript) ([docs](https://sieblyio.github.io/docs/hyperliquid/) | [GitHub](https://github.com/sieblyio/hyperliquid-api)).
+Built with [`@siebly/hyperliquid-api`](https://siebly.io/sdk/hyperliquid/javascript) ([docs](https://docs.siebly.com/hyperliquid/) | [GitHub](https://github.com/sieblyio/hyperliquid-api)).
 
 ## Licence
 
