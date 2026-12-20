@@ -13,6 +13,27 @@ Zero API keys required. All queries use Hyperliquid's public read-only info endp
 - Live polling mode (`--watch <seconds>`) and `--testnet` support
 - Full TypeScript library exports reusing `@siebly/hyperliquid-api` types
 
+## Install from npm
+
+Run it straight away with `npx`:
+
+```bash
+npx hyperliquid-positions-cli --help
+```
+
+Or install it globally to get the `hyperliquid-positions` command:
+
+```bash
+npm install -g hyperliquid-positions-cli
+hyperliquid-positions --help
+```
+
+Use it as a library in your own project:
+
+```bash
+npm install hyperliquid-positions-cli
+```
+
 ## Quick start
 
 ```bash
