@@ -1,0 +1,38 @@
+{
+  "name": "hyperliquid-positions-cli",
+  "version": "0.1.0",
+  "description": "Read-only TypeScript CLI and library to inspect Hyperliquid perpetual positions, margin summaries, open orders, spot balances, fills, and vault deposits for any wallet address.",
+  "type": "module",
+  "license": "MIT",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "hyperliquid-positions": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/cli.js"
+  },
+  "keywords": [
+    "hyperliquid",
+    "hyperliquid-api",
+    "perpetuals",
+    "positions",
+    "wallet-tracker",
+    "cli",
+    "typescript",
+    "nodejs",
+    "crypto"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "@siebly/hyperliquid-api": "^1.0.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0"
+  }
+}
