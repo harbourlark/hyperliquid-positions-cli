@@ -34,5 +34,16 @@
   "devDependencies": {
     "@types/node": "^22.0.0",
     "typescript": "^5.8.0"
+  },
+  "files": [
+    "dist"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/harbourlark/hyperliquid-positions-cli.git"
+  },
+  "homepage": "https://github.com/harbourlark/hyperliquid-positions-cli#readme",
+  "bugs": {
+    "url": "https://github.com/harbourlark/hyperliquid-positions-cli/issues"
   }
 }
