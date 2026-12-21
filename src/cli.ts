@@ -1,8 +1,18 @@
 #!/usr/bin/env node
-import { fetchWalletSnapshot, type WalletSnapshotOptions } from './client.js';
+import { readFileSync, realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { fetchWalletSnapshots, type WalletSnapshotOptions } from './client.js';
 import { formatSnapshotsCsv, formatSnapshotTable } from './format.js';
+import { dedupeAddresses, validateFillsLimit, validateTimeoutMs } from './validation.js';
 
 type OutputFormat = 'table' | 'json' | 'csv';
+
+class UsageError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UsageError';
+  }
+}
 
 interface CliArgs {
   addresses: string[];
@@ -10,10 +20,21 @@ interface CliArgs {
   watchSec: number | null;
   options: WalletSnapshotOptions;
   help: boolean;
+  version: boolean;
+}
+
+function getVersion(): string {
+  try {
+    const pkgUrl = new URL('../package.json', import.meta.url);
+    const pkg = JSON.parse(readFileSync(pkgUrl, 'utf8')) as { version?: string };
+    return pkg.version ?? '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
 }
 
 function printHelp(): void {
-  console.log(`hyperliquid-positions - Read-only Hyperliquid wallet & position inspector
+  console.log(`hyperliquid-positions v${getVersion()} - Read-only Hyperliquid wallet & position inspector
 
 Usage:
   hyperliquid-positions <0xAddress> [0xAddress2 ...] [options]
@@ -24,10 +45,12 @@ Options:
   --orders               Include open orders
   --spot                 Include non-zero spot balances
   --vaults               Include active vault deposits
-  --fills <n>            Include N most recent fills
+  --fills <n>            Include N most recent fills (1-500)
   --all                  Include orders, spot balances, vaults, and 10 recent fills
   --testnet              Query Hyperliquid testnet instead of mainnet
+  --timeout <ms>         Per-request timeout in milliseconds (default: 15000)
   --watch, -w <sec>      Poll and refresh every N seconds
+  --version, -v          Show CLI version
   --help, -h             Show this help message
 
 Environment:
@@ -35,17 +58,20 @@ Environment:
 `);
 }
 
-function parseArgs(argv: string[]): CliArgs {
-  const addresses: string[] = [];
+export function parseArgs(argv: string[]): CliArgs {
+  const rawAddresses: string[] = [];
   let format: OutputFormat = 'table';
   let watchSec: number | null = null;
   let help = false;
+  let version = false;
   const options: WalletSnapshotOptions = {};
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i] ?? '';
     if (arg === '--help' || arg === '-h') {
       help = true;
+    } else if (arg === '--version' || arg === '-v') {
+      version = true;
     } else if (arg === '--testnet') {
       options.testnet = true;
     } else if (arg === '--orders') {
@@ -61,79 +87,141 @@ function parseArgs(argv: string[]): CliArgs {
       options.fillsLimit = options.fillsLimit ?? 10;
     } else if (arg === '--fills') {
       const next = Number(argv[++i]);
-      if (!Number.isInteger(next) || next < 1) {
-        throw new Error('--fills requires a positive integer');
+      try {
+        options.fillsLimit = validateFillsLimit(next);
+      } catch (err) {
+        throw new UsageError(err instanceof Error ? err.message : String(err));
       }
-      options.fillsLimit = next;
+    } else if (arg === '--timeout') {
+      const next = Number(argv[++i]);
+      try {
+        options.timeoutMs = validateTimeoutMs(next);
+      } catch (err) {
+        throw new UsageError(err instanceof Error ? err.message : String(err));
+      }
     } else if (arg === '--address' || arg === '-a') {
       const val = argv[++i] ?? '';
       for (const part of val.split(',')) {
-        if (part.trim()) addresses.push(part.trim());
+        if (part.trim()) rawAddresses.push(part.trim());
       }
     } else if (arg === '--format' || arg === '-f') {
       const val = argv[++i] ?? '';
       if (val !== 'table' && val !== 'json' && val !== 'csv') {
-        throw new Error(`Unsupported format: ${val}. Use table, json, or csv.`);
+        throw new UsageError(`Unsupported format: ${val}. Use table, json, or csv.`);
       }
       format = val;
     } else if (arg === '--watch' || arg === '-w') {
       const next = Number(argv[++i]);
       if (!Number.isFinite(next) || next < 1) {
-        throw new Error('--watch requires a number of seconds >= 1');
+        throw new UsageError('--watch requires a number of seconds >= 1');
       }
       watchSec = next;
     } else if (arg.startsWith('-')) {
-      throw new Error(`Unknown flag: ${arg}`);
+      throw new UsageError(`Unknown flag: ${arg}`);
     } else {
       for (const part of arg.split(',')) {
-        if (part.trim()) addresses.push(part.trim());
+        if (part.trim()) rawAddresses.push(part.trim());
       }
     }
   }
 
-  if (addresses.length === 0 && process.env.HYPERLIQUID_ADDRESS) {
+  if (rawAddresses.length === 0 && process.env.HYPERLIQUID_ADDRESS) {
     for (const part of process.env.HYPERLIQUID_ADDRESS.split(',')) {
-      if (part.trim()) addresses.push(part.trim());
+      if (part.trim()) rawAddresses.push(part.trim());
     }
   }
 
-  return { addresses, format, watchSec, options, help };
+  let addresses: string[] = [];
+  if (!help && !version) {
+    if (rawAddresses.length === 0) {
+      throw new UsageError('No wallet address provided. Pass a 0x... address or set HYPERLIQUID_ADDRESS.');
+    }
+    try {
+      addresses = dedupeAddresses(rawAddresses);
+    } catch (err) {
+      throw new UsageError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  return { addresses, format, watchSec, options, help, version };
 }
 
 async function runOnce(args: CliArgs): Promise<void> {
-  const snapshots = await Promise.all(
-    args.addresses.map((addr) => fetchWalletSnapshot(addr, args.options)),
-  );
+  const snapshots = await fetchWalletSnapshots(args.addresses, args.options);
 
   if (args.format === 'json') {
     console.log(JSON.stringify(snapshots.length === 1 ? snapshots[0] : snapshots, null, 2));
   } else if (args.format === 'csv') {
     console.log(formatSnapshotsCsv(snapshots));
   } else {
-    console.log(snapshots.map(formatSnapshotTable).join('\n\n========================================\n\n'));
+    for (let i = 0; i < snapshots.length; i++) {
+      if (i > 0) console.log('\n' + '-'.repeat(72) + '\n');
+      console.log(formatSnapshotTable(snapshots[i]!));
+    }
   }
 }
 
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
-  if (args.help || args.addresses.length === 0) {
+
+  if (args.help) {
     printHelp();
-    process.exit(args.help ? 0 : 1);
+    return;
   }
 
-  await runOnce(args);
+  if (args.version) {
+    console.log(getVersion());
+    return;
+  }
 
-  if (args.watchSec !== null) {
-    const intervalMs = args.watchSec * 1000;
-    setInterval(() => {
-      runOnce(args).catch((err: unknown) => {
-        console.error(err instanceof Error ? err.message : String(err));
-      });
-    }, intervalMs);
+  if (!args.watchSec) {
+    await runOnce(args);
+    return;
+  }
+
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const stop = (): void => {
+    stopped = true;
+    if (timer !== undefined) clearTimeout(timer);
+    process.exit(0);
+  };
+
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+
+  while (!stopped) {
+    if (process.stdout.isTTY) {
+      process.stdout.write('\x1Bc');
+    }
+    try {
+      await runOnce(args);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(`Poll error: ${message}`);
+    }
+    if (stopped) break;
+    await new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, args.watchSec! * 1000);
+    });
   }
 }
 
-main().catch((err: unknown) => {
-  console.error(err instanceof Error ? err.message : String(err));
-  process.exit(1);
-});
+function isDirectExecution(): boolean {
+  try {
+    const entry = process.argv[1];
+    if (!entry) return false;
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isDirectExecution()) {
+  main().catch((err) => {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(`Error: ${message}`);
+    process.exit(err instanceof UsageError ? 2 : 1);
+  });
+}

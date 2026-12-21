@@ -1,13 +1,23 @@
-import {
-  RestClient,
-  type AllMidsResponse,
-  type OpenOrder,
-  type PerpAccountSummaryResponse,
-  type PerpPosition,
-  type SpotBalance,
-  type UserFill,
-  type UserVaultDeposit,
+import type {
+  AllMidsResponse,
+  OpenOrder,
+  PerpAccountSummaryResponse,
+  PerpPosition,
+  SpotBalance,
+  UserFill,
+  UserVaultDeposit,
 } from '@siebly/hyperliquid-api';
+import { getHyperliquidRestClient } from './clients.js';
+import {
+  dedupeAddresses,
+  isValidEvmAddress,
+  normalizeAddress,
+  validateFillsLimit,
+  validateTimeoutMs,
+  withTimeout,
+} from './validation.js';
+
+export { isValidEvmAddress };
 
 export interface WalletSnapshotOptions {
   testnet?: boolean;
@@ -15,6 +25,7 @@ export interface WalletSnapshotOptions {
   includeSpot?: boolean;
   includeVaults?: boolean;
   fillsLimit?: number;
+  timeoutMs?: number;
 }
 
 export interface NormalizedPosition {
@@ -76,29 +87,34 @@ function normalizePosition(pos: PerpPosition, mids: AllMidsResponse): Normalized
   };
 }
 
-export function isValidEvmAddress(address: string): boolean {
-  return /^0x[a-fA-F0-9]{40}$/.test(address.trim());
-}
-
-export async function fetchWalletSnapshot(
-  address: string,
-  options: WalletSnapshotOptions = {},
+async function fetchSingleWalletWithMids(
+  user: string,
+  testnet: boolean,
+  mids: AllMidsResponse,
+  options: {
+    includeOrders: boolean;
+    includeSpot: boolean;
+    includeVaults: boolean;
+    fillsLimit: number | undefined;
+    timeoutMs: number;
+  },
 ): Promise<WalletSnapshot> {
-  const user = address.trim();
-  if (!isValidEvmAddress(user)) {
-    throw new Error(`Invalid Hyperliquid wallet address: ${address}`);
-  }
+  const client = getHyperliquidRestClient(testnet);
 
-  const testnet = Boolean(options.testnet);
-  const client = new RestClient({ testnet });
-
-  const [summary, mids, openOrders, spotRes, fillsRes, vaultDeposits] = await Promise.all([
-    client.getPerpAccountSummary({ user }),
-    client.getAllMids(),
-    options.includeOrders ? client.getOpenOrders({ user }) : Promise.resolve(undefined),
-    options.includeSpot ? client.getSpotBalances({ user }) : Promise.resolve(undefined),
-    options.fillsLimit && options.fillsLimit > 0 ? client.getUserFills({ user }) : Promise.resolve(undefined),
-    options.includeVaults ? client.getUserVaultDeposits({ user }) : Promise.resolve(undefined),
+  const [summary, openOrders, spotRes, fillsRes, vaultDeposits] = await Promise.all([
+    withTimeout(client.getPerpAccountSummary({ user }), options.timeoutMs, 'getPerpAccountSummary'),
+    options.includeOrders
+      ? withTimeout(client.getOpenOrders({ user }), options.timeoutMs, 'getOpenOrders')
+      : Promise.resolve(undefined),
+    options.includeSpot
+      ? withTimeout(client.getSpotBalances({ user }), options.timeoutMs, 'getSpotBalances')
+      : Promise.resolve(undefined),
+    options.fillsLimit
+      ? withTimeout(client.getUserFills({ user }), options.timeoutMs, 'getUserFills')
+      : Promise.resolve(undefined),
+    options.includeVaults
+      ? withTimeout(client.getUserVaultDeposits({ user }), options.timeoutMs, 'getUserVaultDeposits')
+      : Promise.resolve(undefined),
   ]);
 
   return buildSnapshot(user, testnet, summary, mids, {
@@ -107,6 +123,56 @@ export async function fetchWalletSnapshot(
     recentFills: fillsRes ? fillsRes.slice(0, options.fillsLimit) : undefined,
     vaultDeposits: vaultDeposits?.filter((v) => toNum(v.equity) > 0),
   });
+}
+
+export async function fetchWalletSnapshot(
+  address: string,
+  options: WalletSnapshotOptions = {},
+): Promise<WalletSnapshot> {
+  const user = normalizeAddress(address);
+  const testnet = Boolean(options.testnet);
+  const fillsLimit = validateFillsLimit(options.fillsLimit);
+  const timeoutMs = validateTimeoutMs(options.timeoutMs);
+  const client = getHyperliquidRestClient(testnet);
+
+  const mids = await withTimeout(client.getAllMids(), timeoutMs, 'getAllMids');
+  return fetchSingleWalletWithMids(user, testnet, mids, {
+    includeOrders: Boolean(options.includeOrders),
+    includeSpot: Boolean(options.includeSpot),
+    includeVaults: Boolean(options.includeVaults),
+    fillsLimit,
+    timeoutMs,
+  });
+}
+
+export async function fetchWalletSnapshots(
+  addresses: readonly string[],
+  options: WalletSnapshotOptions = {},
+): Promise<WalletSnapshot[]> {
+  const uniqueAddresses = dedupeAddresses(addresses);
+  if (uniqueAddresses.length === 0) {
+    throw new Error('At least one Hyperliquid wallet address is required');
+  }
+
+  const testnet = Boolean(options.testnet);
+  const fillsLimit = validateFillsLimit(options.fillsLimit);
+  const timeoutMs = validateTimeoutMs(options.timeoutMs);
+  const client = getHyperliquidRestClient(testnet);
+
+  // Share a single allMids request across all wallets in the batch
+  const mids = await withTimeout(client.getAllMids(), timeoutMs, 'getAllMids');
+
+  return Promise.all(
+    uniqueAddresses.map((user) =>
+      fetchSingleWalletWithMids(user, testnet, mids, {
+        includeOrders: Boolean(options.includeOrders),
+        includeSpot: Boolean(options.includeSpot),
+        includeVaults: Boolean(options.includeVaults),
+        fillsLimit,
+        timeoutMs,
+      }),
+    ),
+  );
 }
 
 function buildSnapshot(
