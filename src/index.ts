@@ -1,4 +1,20 @@
 export {
+  aggregatePortfolioRisk,
+  computeLiquidationBuffer,
+  rankPositions,
+  summariseWalletRisk,
+  type CoinExposure,
+  type LiquidationBuffer,
+  type LiquidationRiskTier,
+  type NearestLiquidation,
+  type PortfolioRiskSummary,
+  type PositionSortBy,
+  type RankedPosition,
+  type RankPositionsOptions,
+  type RiskTierCounts,
+  type WalletRiskSummary,
+} from './analytics.js';
+export {
   fetchWalletSnapshot,
   fetchWalletSnapshots,
   isValidEvmAddress,
@@ -12,7 +28,13 @@ export {
   getHyperliquidRestClient,
   type HyperliquidNetwork,
 } from './clients.js';
-export { formatSnapshotsCsv, formatSnapshotTable } from './format.js';
+export {
+  formatPortfolioRiskTable,
+  formatRiskSummaryCsv,
+  formatRiskSummaryTable,
+  formatSnapshotsCsv,
+  formatSnapshotTable,
+} from './format.js';
 export {
   DEFAULT_TIMEOUT_MS,
   MAX_FILLS_LIMIT,

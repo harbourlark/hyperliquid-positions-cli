@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0 (2026-12-22)
+
+- Added pure zero-network `hyperliquid-positions-cli/analytics` subpath (`computeLiquidationBuffer`, `rankPositions`, `summariseWalletRisk`, `aggregatePortfolioRisk`) for liquidation distance tiers, margin utilisation, effective leverage, directional net exposure, and multi-wallet coin exposure rollups.
+- Added `--risk` CLI flag across `table`, `json`, and `csv` output formats, plus `formatRiskSummaryTable`, `formatPortfolioRiskTable`, and `formatRiskSummaryCsv` formatters.
+- Added `exports` map (`.`, `./analytics`, `./format`, `./package.json`) to `package.json`.
+- Added deterministic `node:test` unit test suite (`npm test`) wired into `prepublishOnly` and Node 20/22 CI, and extended `npm run smoke` to verify live mainnet risk analytics.
+
 ## 0.1.1 (2026-12-21)
 
 - Added lazy per-network `RestClient` cache (`src/clients.ts`) with `getHyperliquidRestClient`, `clearClientCache`, and `getCachedNetworks`.

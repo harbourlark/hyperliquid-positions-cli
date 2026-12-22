@@ -1,3 +1,4 @@
+import type { PortfolioRiskSummary, WalletRiskSummary } from './analytics.js';
 import type { WalletSnapshot } from './client.js';
 
 function fmtUsd(value: number | null): string {
@@ -124,6 +125,89 @@ export function formatSnapshotTable(snapshot: WalletSnapshot): string {
   }
 
   return lines.join('\n');
+}
+
+export function formatRiskSummaryTable(risk: WalletRiskSummary): string {
+  const lines: string[] = [];
+  lines.push('');
+  lines.push('Risk & Exposure Summary');
+  lines.push(
+    `  Margin Utilisation: ${risk.marginUtilisationPct.toFixed(2)}% | Effective Leverage: ${risk.effectiveLeverage.toFixed(2)}x | Unrealised PnL: ${fmtUsd(risk.grossUnrealizedPnl)}`,
+  );
+  lines.push(
+    `  Long: ${fmtUsd(risk.longNotional)} (${risk.longCount}) | Short: ${fmtUsd(risk.shortNotional)} (${risk.shortCount}) | Net Exposure: ${fmtUsd(risk.netExposureUsd)} (${risk.netExposurePct.toFixed(1)}%)`,
+  );
+  if (risk.nearestLiquidation) {
+    const nl = risk.nearestLiquidation;
+    lines.push(
+      `  Nearest Liquidation: ${nl.coin} ${nl.side} (${nl.distancePct.toFixed(2)}% buffer, tier: ${nl.riskTier}, liq: ${fmtPrice(nl.liquidationPx)})`,
+    );
+  } else {
+    lines.push('  Nearest Liquidation: none');
+  }
+  lines.push(
+    `  Risk Tiers: critical=${risk.riskCounts.critical}, warning=${risk.riskCounts.warning}, moderate=${risk.riskCounts.moderate}, safe=${risk.riskCounts.safe}, none=${risk.riskCounts.none}`,
+  );
+  return lines.join('\n');
+}
+
+export function formatPortfolioRiskTable(portfolio: PortfolioRiskSummary): string {
+  const lines: string[] = [];
+  lines.push(`Portfolio Risk Summary (${portfolio.walletCount} wallets, ${portfolio.positionCount} positions)`);
+  lines.push(
+    `Total Equity: ${fmtUsd(portfolio.totalAccountValue)} | Total Notional: ${fmtUsd(portfolio.totalNotional)} | Margin Utilisation: ${portfolio.marginUtilisationPct.toFixed(2)}% | Effective Leverage: ${portfolio.effectiveLeverage.toFixed(2)}x`,
+  );
+  lines.push(
+    `Long: ${fmtUsd(portfolio.longNotional)} (${portfolio.longCount}) | Short: ${fmtUsd(portfolio.shortNotional)} (${portfolio.shortCount}) | Net Exposure: ${fmtUsd(portfolio.netExposureUsd)} (${portfolio.netExposurePct.toFixed(1)}%) | Unrealised PnL: ${fmtUsd(portfolio.totalUnrealizedPnl)}`,
+  );
+  if (portfolio.nearestLiquidation) {
+    const nl = portfolio.nearestLiquidation;
+    lines.push(
+      `Nearest Liquidation: ${nl.coin} ${nl.side} on ${nl.address ?? 'wallet'} (${nl.distancePct.toFixed(2)}% buffer, tier: ${nl.riskTier})`,
+    );
+  }
+  if (portfolio.topCoinsByNotional.length > 0) {
+    lines.push('');
+    lines.push('Top Coins by Gross Notional');
+    const rows = portfolio.topCoinsByNotional.slice(0, 10).map((c) => [
+      c.coin,
+      String(c.positionCount),
+      fmtUsd(c.grossNotional),
+      fmtUsd(c.netNotional),
+      fmtUsd(c.unrealizedPnl),
+    ]);
+    lines.push(renderTable(['Coin', 'Positions', 'Gross Notional', 'Net Notional', 'Unrealised PnL'], rows));
+  }
+  return lines.join('\n');
+}
+
+export function formatRiskSummaryCsv(summaries: readonly WalletRiskSummary[]): string {
+  const header =
+    'address,network,account_value,total_notional,total_margin_used,margin_utilisation_pct,effective_leverage,long_notional,short_notional,net_exposure_usd,net_exposure_pct,gross_unrealized_pnl,position_count,nearest_liq_coin,nearest_liq_distance_pct,nearest_liq_tier';
+  const rows: string[] = [header];
+  for (const r of summaries) {
+    rows.push(
+      [
+        r.address,
+        r.network,
+        r.accountValue.toFixed(2),
+        r.totalNotional.toFixed(2),
+        r.totalMarginUsed.toFixed(2),
+        r.marginUtilisationPct.toFixed(4),
+        r.effectiveLeverage.toFixed(4),
+        r.longNotional.toFixed(2),
+        r.shortNotional.toFixed(2),
+        r.netExposureUsd.toFixed(2),
+        r.netExposurePct.toFixed(4),
+        r.grossUnrealizedPnl.toFixed(2),
+        r.positionCount,
+        r.nearestLiquidation?.coin ?? '',
+        r.nearestLiquidation ? r.nearestLiquidation.distancePct.toFixed(4) : '',
+        r.nearestLiquidation?.riskTier ?? '',
+      ].join(','),
+    );
+  }
+  return rows.join('\n');
 }
 
 export function formatSnapshotsCsv(snapshots: WalletSnapshot[]): string {

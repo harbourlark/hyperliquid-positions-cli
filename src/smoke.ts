@@ -1,15 +1,21 @@
 import assert from 'node:assert/strict';
 import {
+  aggregatePortfolioRisk,
   clearClientCache,
   dedupeAddresses,
   fetchWalletSnapshot,
   fetchWalletSnapshots,
+  formatPortfolioRiskTable,
+  formatRiskSummaryCsv,
+  formatRiskSummaryTable,
   formatSnapshotsCsv,
   formatSnapshotTable,
   getCachedNetworks,
   getHyperliquidRestClient,
   isValidEvmAddress,
   normalizeAddress,
+  rankPositions,
+  summariseWalletRisk,
   validateFillsLimit,
   validateTimeoutMs,
 } from './index.js';
@@ -38,7 +44,7 @@ async function main(): Promise<void> {
   });
 
   check('dedupeAddresses removes case-insensitive duplicates', () => {
-    const deduped = dedupeAddresses([HLP_VAULT, (`0x${HLP_VAULT.slice(2).toUpperCase()}`)]);
+    const deduped = dedupeAddresses([HLP_VAULT, `0x${HLP_VAULT.slice(2).toUpperCase()}`]);
     assert.deepEqual(deduped, [HLP_VAULT]);
   });
 
@@ -91,7 +97,7 @@ async function main(): Promise<void> {
   });
 
   // 4. Batch fetch with deduplication
-  const batch = await fetchWalletSnapshots([HLP_VAULT, (`0x${HLP_VAULT.slice(2).toUpperCase()}`)], {
+  const batch = await fetchWalletSnapshots([HLP_VAULT, `0x${HLP_VAULT.slice(2).toUpperCase()}`], {
     timeoutMs: 20_000,
   });
 
@@ -100,24 +106,45 @@ async function main(): Promise<void> {
     assert.equal(batch[0]?.address, HLP_VAULT);
   });
 
-  // 5. Formatters
-  check('formatSnapshotTable renders non-empty summary', () => {
+  // 5. Risk analytics on live mainnet snapshot
+  const risk = summariseWalletRisk(snapshot);
+  const portfolio = aggregatePortfolioRisk(batch);
+  const ranked = rankPositions(snapshot.positions, { sortBy: 'notional', limit: 5 });
+
+  check('live mainnet risk analytics compute utilisation, exposure, and ranked positions', () => {
+    assert.equal(risk.address, HLP_VAULT);
+    assert.equal(Number.isFinite(risk.marginUtilisationPct), true);
+    assert.equal(Number.isFinite(risk.effectiveLeverage), true);
+    assert.equal(portfolio.walletCount, 1);
+    assert.equal(ranked.length <= 5, true);
+  });
+
+  // 6. Formatters
+  check('formatSnapshotTable and formatRiskSummaryTable render non-empty summaries', () => {
     const table = formatSnapshotTable(snapshot);
+    const riskTable = formatRiskSummaryTable(risk);
+    const portTable = formatPortfolioRiskTable(portfolio);
     assert.equal(table.includes(HLP_VAULT), true);
     assert.equal(table.includes('Account Value'), true);
+    assert.equal(riskTable.includes('Risk & Exposure Summary'), true);
+    assert.equal(portTable.includes('Portfolio Risk Summary'), true);
   });
 
-  check('formatSnapshotsCsv renders CSV header and rows', () => {
+  check('formatSnapshotsCsv and formatRiskSummaryCsv render CSV headers', () => {
     const csv = formatSnapshotsCsv(batch);
-    assert.equal(csv.startsWith("address,"), true);
+    const riskCsv = formatRiskSummaryCsv([risk]);
+    assert.equal(csv.startsWith('address,'), true);
+    assert.equal(riskCsv.startsWith('address,network,account_value,'), true);
   });
 
-  // 6. Error path
+  // 7. Error path
   await assert.rejects(() => fetchWalletSnapshot('0xinvalid'), /Invalid Hyperliquid wallet address/);
   passed++;
   console.log(`PASS [${passed}] fetchWalletSnapshot rejects invalid address`);
 
-  console.log(`\nAll ${passed} live smoke checks passed (accountValue=$${snapshot.accountValue.toFixed(2)}, positions=${snapshot.positions.length}).`);
+  console.log(
+    `\nAll ${passed} live smoke checks passed (accountValue=$${snapshot.accountValue.toFixed(2)}, positions=${snapshot.positions.length}, marginUtil=${risk.marginUtilisationPct.toFixed(2)}%).`,
+  );
 }
 
 main().catch((err) => {

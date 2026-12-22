@@ -1,31 +1,14 @@
 # hyperliquid-positions-cli
 
-[![npm version](https://img.shields.io/npm/v/hyperliquid-positions-cli)](https://www.npmjs.com/package/hyperliquid-positions-cli)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![Node.js >=20](https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen)](https://nodejs.org)
+Read-only TypeScript CLI and library to inspect and analyse Hyperliquid perpetual positions, margin utilisation, liquidation buffers, directional exposure, open orders, spot balances, recent fills, and vault deposits for any wallet address.
 
-Read-only TypeScript CLI and library to inspect live Hyperliquid perpetual positions, account margin summaries, open orders, spot balances, recent fills, and vault deposits for any wallet address.
-
-Zero API keys required. All queries use Hyperliquid's public read-only `info` endpoints through [`@siebly/hyperliquid-api`](https://github.com/sieblyio/hyperliquid-api) ([docs](https://docs.siebly.com/hyperliquid/)).
-
-## Architecture
-
-```text
-CLI / Library caller
-  |
-  +--> src/validation.ts  (0x address validation, case-insensitive dedupe, timeout bounds)
-  |
-  +--> src/clients.ts     (lazy per-network @siebly/hyperliquid-api RestClient cache)
-  |
-  +--> src/client.ts      (shared allMids + parallel per-wallet summary/orders/spot/fills/vaults)
-  |
-  +--> src/format.ts      (aligned terminal table, JSON, or RFC-4180 CSV)
-```
+Powered by [`@siebly/hyperliquid-api`](https://github.com/sieblyio/hyperliquid-api) ([Hyperliquid SDK docs](https://docs.siebly.com/hyperliquid/) | [siebly.io](https://siebly.io) | [siebly.com](https://siebly.com)). Zero API keys or private keys required.
 
 ## Features
 
-- Inspect one or multiple `0x...` Hyperliquid wallets in parallel with a single shared `getAllMids()` call
-- Live perpetual positions sorted by notional value with mark prices, unrealised PnL, ROE, leverage, margin used, and liquidation prices
+- Inspect any Hyperliquid wallet address (or batch multiple addresses sharing a single `getAllMids()` call)
+- Perpetual positions with side, size, entry price, live mark price, notional value, unrealised PnL, ROE %, leverage, margin used, and liquidation price
+- Built-in risk analytics (`--risk` flag and zero-network `hyperliquid-positions-cli/analytics` subpath): margin utilisation %, effective leverage, long/short/net exposure, liquidation buffer distance & risk tiers (`critical`, `warning`, `moderate`, `safe`), position ranking, and multi-wallet portfolio coin exposure rollups
 - Optional open orders (`--orders`), non-zero spot balances (`--spot`), active vault deposits (`--vaults`), and recent fills (`--fills <n>`)
 - Output as aligned terminal tables (`table`), structured `json`, or `csv`
 - Live polling mode (`--watch <seconds>`) with clean `SIGINT`/`SIGTERM` teardown, `--timeout <ms>`, and `--testnet` support
@@ -60,29 +43,34 @@ npm run build
 node dist/cli.js 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303
 ```
 
-Include open orders, spot balances, vault deposits, and recent fills:
+Include risk analytics, open orders, spot balances, vault deposits, and recent fills:
 
 ```bash
-node dist/cli.js 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 --all
+node dist/cli.js 0xdfc24b077bc1425ad1dea75bcb6f8158e10df303 --risk --all
 ```
 
-Export JSON or CSV for multiple wallets:
+Export JSON or CSV for multiple wallets (including multi-wallet portfolio risk summary):
 
 ```bash
-hyperliquid-positions 0xWalletA 0xWalletB --format json
-hyperliquid-positions 0xWalletA,0xWalletB --format csv > positions.csv
+hyperliquid-positions 0xWalletA 0xWalletB --risk --format json
+hyperliquid-positions 0xWalletA,0xWalletB --risk --format csv > risk.csv
 ```
 
 Watch a wallet every 10 seconds on testnet:
 
 ```bash
-hyperliquid-positions 0xWalletA --testnet --watch 10 --timeout 15000
+hyperliquid-positions 0xWalletA --testnet --risk --watch 10 --timeout 15000
 ```
 
 ## Library usage
 
 ```ts
 import { fetchWalletSnapshot, fetchWalletSnapshots } from 'hyperliquid-positions-cli';
+import {
+  aggregatePortfolioRisk,
+  rankPositions,
+  summariseWalletRisk,
+} from 'hyperliquid-positions-cli/analytics';
 
 const snapshot = await fetchWalletSnapshot('0xdfc24b077bc1425ad1dea75bcb6f8158e10df303', {
   includeOrders: true,
@@ -92,21 +80,29 @@ const snapshot = await fetchWalletSnapshot('0xdfc24b077bc1425ad1dea75bcb6f8158e1
   timeoutMs: 15_000,
 });
 
-console.log(snapshot.accountValue, snapshot.positions.length);
+const risk = summariseWalletRisk(snapshot);
+const nearest = rankPositions(snapshot.positions, {
+  sortBy: 'liquidation-distance',
+  limit: 5,
+});
+
+console.log(risk.marginUtilisationPct, risk.effectiveLeverage, nearest[0]?.position.coin);
 
 // Batch query multiple wallets sharing a single getAllMids() call
 const batch = await fetchWalletSnapshots([
   '0xdfc24b077bc1425ad1dea75bcb6f8158e10df303',
 ]);
-console.log(batch.map((w) => ({ address: w.address, positions: w.positions.length })));
+const portfolio = aggregatePortfolioRisk(batch);
+console.log(portfolio.totalAccountValue, portfolio.topCoinsByNotional.slice(0, 5));
 ```
 
 ## Verification
 
-Run the zero-key live mainnet smoke suite:
+Run the typecheck, deterministic unit tests, and zero-key live mainnet smoke suite:
 
 ```bash
 npm run typecheck
+npm test
 npm run smoke
 ```
 

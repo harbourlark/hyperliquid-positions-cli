@@ -1,8 +1,15 @@
 #!/usr/bin/env node
 import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { aggregatePortfolioRisk, summariseWalletRisk } from './analytics.js';
 import { fetchWalletSnapshots, type WalletSnapshotOptions } from './client.js';
-import { formatSnapshotsCsv, formatSnapshotTable } from './format.js';
+import {
+  formatPortfolioRiskTable,
+  formatRiskSummaryCsv,
+  formatRiskSummaryTable,
+  formatSnapshotsCsv,
+  formatSnapshotTable,
+} from './format.js';
 import { dedupeAddresses, validateFillsLimit, validateTimeoutMs } from './validation.js';
 
 type OutputFormat = 'table' | 'json' | 'csv';
@@ -18,6 +25,7 @@ interface CliArgs {
   addresses: string[];
   format: OutputFormat;
   watchSec: number | null;
+  risk: boolean;
   options: WalletSnapshotOptions;
   help: boolean;
   version: boolean;
@@ -42,6 +50,7 @@ Usage:
 Options:
   --address, -a <addr>   Wallet address (repeatable or comma-separated)
   --format, -f <fmt>     Output format: table | json | csv (default: table)
+  --risk                 Include margin utilisation, net exposure, and liquidation buffer analytics
   --orders               Include open orders
   --spot                 Include non-zero spot balances
   --vaults               Include active vault deposits
@@ -62,6 +71,7 @@ export function parseArgs(argv: string[]): CliArgs {
   const rawAddresses: string[] = [];
   let format: OutputFormat = 'table';
   let watchSec: number | null = null;
+  let risk = false;
   let help = false;
   let version = false;
   const options: WalletSnapshotOptions = {};
@@ -72,6 +82,8 @@ export function parseArgs(argv: string[]): CliArgs {
       help = true;
     } else if (arg === '--version' || arg === '-v') {
       version = true;
+    } else if (arg === '--risk') {
+      risk = true;
     } else if (arg === '--testnet') {
       options.testnet = true;
     } else if (arg === '--orders') {
@@ -143,20 +155,45 @@ export function parseArgs(argv: string[]): CliArgs {
     }
   }
 
-  return { addresses, format, watchSec, options, help, version };
+  return { addresses, format, watchSec, risk, options, help, version };
 }
 
 async function runOnce(args: CliArgs): Promise<void> {
   const snapshots = await fetchWalletSnapshots(args.addresses, args.options);
 
   if (args.format === 'json') {
-    console.log(JSON.stringify(snapshots.length === 1 ? snapshots[0] : snapshots, null, 2));
+    if (args.risk) {
+      const portfolio = aggregatePortfolioRisk(snapshots);
+      console.log(
+        JSON.stringify(
+          snapshots.length === 1
+            ? { snapshot: snapshots[0], risk: portfolio.wallets[0] }
+            : { snapshots, portfolio },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.log(JSON.stringify(snapshots.length === 1 ? snapshots[0] : snapshots, null, 2));
+    }
   } else if (args.format === 'csv') {
-    console.log(formatSnapshotsCsv(snapshots));
+    if (args.risk) {
+      console.log(formatRiskSummaryCsv(snapshots.map((s) => summariseWalletRisk(s))));
+    } else {
+      console.log(formatSnapshotsCsv(snapshots));
+    }
   } else {
     for (let i = 0; i < snapshots.length; i++) {
       if (i > 0) console.log('\n' + '-'.repeat(72) + '\n');
-      console.log(formatSnapshotTable(snapshots[i]!));
+      const snap = snapshots[i]!;
+      console.log(formatSnapshotTable(snap));
+      if (args.risk) {
+        console.log(formatRiskSummaryTable(summariseWalletRisk(snap)));
+      }
+    }
+    if (args.risk && snapshots.length > 1) {
+      console.log('\n' + '='.repeat(72) + '\n');
+      console.log(formatPortfolioRiskTable(aggregatePortfolioRisk(snapshots)));
     }
   }
 }
