@@ -1,5 +1,7 @@
 # hyperliquid-positions-cli
 
+[![npm](https://img.shields.io/npm/v/hyperliquid-positions-cli.svg)](https://www.npmjs.com/package/hyperliquid-positions-cli)
+
 Read-only TypeScript CLI and library to inspect and analyse Hyperliquid perpetual positions, margin utilisation, liquidation buffers, directional exposure, open orders, spot balances, recent fills, and vault deposits for any wallet address.
 
 Powered by [`@siebly/hyperliquid-api`](https://github.com/sieblyio/hyperliquid-api) ([Hyperliquid SDK docs](https://docs.siebly.com/hyperliquid/) | [siebly.io](https://siebly.io) | [siebly.com](https://siebly.com)). Zero API keys or private keys required.
