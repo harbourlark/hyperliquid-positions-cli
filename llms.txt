@@ -12,6 +12,8 @@
 npx hyperliquid-positions-cli --help
 ```
 
+Usage: `npx hyperliquid-positions-cli <0xAddress> [options]`. Flags: `--address`/`-a`, `--format`/`-f` (table, json, csv), `--risk`, `--orders`, `--spot`, `--vaults`, `--fills <n>`, `--all`, `--no-hip3`, `--testnet`, `--timeout <ms>`, `--watch`/`-w <sec>`, `--version`, `--help`. `HYPERLIQUID_ADDRESS` is the fallback address. Positions on builder-deployed HIP-3 perp DEXs (for example `xyz:GOLD`) are included by default. Full flag reference, captured mainnet example output, library options, and troubleshooting: https://github.com/harbourlark/hyperliquid-positions-cli#readme
+
 ## Key Source Files
 
 - `src/cli.ts`: CLI entry point (`hyperliquid-positions`) for inspecting Hyperliquid wallet positions, open orders, spot balances, fills, and vault deposits
@@ -38,7 +40,7 @@ All REST and WebSocket transport, endpoint URLs, and request signing are handled
 
 ## Security
 
-Public market and account-state reads require no API keys or private keys. Whenever authenticated exchange API keys or signing wallets are used, configure strict IP whitelists and grant only the minimum permissions required for the task.
+Public market and account-state reads by address require no API keys or private keys. Whenever authenticated exchange API keys or signing wallets are used, test on testnet first, use a dedicated Hyperliquid API wallet (agent wallet), configure strict IP whitelists, grant only the minimum permissions required for the task, and never grant withdrawal permission.
 
 ## Documentation and Links
 

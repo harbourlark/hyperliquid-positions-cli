@@ -56,6 +56,7 @@ Options:
   --vaults               Include active vault deposits
   --fills <n>            Include N most recent fills (1-500)
   --all                  Include orders, spot balances, vaults, and 10 recent fills
+  --no-hip3              Skip builder-deployed HIP-3 perp DEXs (default DEX only)
   --testnet              Query Hyperliquid testnet instead of mainnet
   --timeout <ms>         Per-request timeout in milliseconds (default: 15000)
   --watch, -w <sec>      Poll and refresh every N seconds
@@ -76,14 +77,27 @@ export function parseArgs(argv: string[]): CliArgs {
   let version = false;
   const options: WalletSnapshotOptions = {};
 
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i] ?? '';
+  // Accept --flag=value as well as --flag value.
+  const tokens: string[] = [];
+  for (const raw of argv) {
+    const eq = raw.startsWith('--') ? raw.indexOf('=') : -1;
+    if (eq > 2) {
+      tokens.push(raw.slice(0, eq), raw.slice(eq + 1));
+    } else {
+      tokens.push(raw);
+    }
+  }
+
+  for (let i = 0; i < tokens.length; i++) {
+    const arg = tokens[i] ?? '';
     if (arg === '--help' || arg === '-h') {
       help = true;
     } else if (arg === '--version' || arg === '-v') {
       version = true;
     } else if (arg === '--risk') {
       risk = true;
+    } else if (arg === '--no-hip3') {
+      options.includeHip3 = false;
     } else if (arg === '--testnet') {
       options.testnet = true;
     } else if (arg === '--orders') {
@@ -98,32 +112,32 @@ export function parseArgs(argv: string[]): CliArgs {
       options.includeVaults = true;
       options.fillsLimit = options.fillsLimit ?? 10;
     } else if (arg === '--fills') {
-      const next = Number(argv[++i]);
+      const next = Number(tokens[++i]);
       try {
         options.fillsLimit = validateFillsLimit(next);
       } catch (err) {
         throw new UsageError(err instanceof Error ? err.message : String(err));
       }
     } else if (arg === '--timeout') {
-      const next = Number(argv[++i]);
+      const next = Number(tokens[++i]);
       try {
         options.timeoutMs = validateTimeoutMs(next);
       } catch (err) {
         throw new UsageError(err instanceof Error ? err.message : String(err));
       }
     } else if (arg === '--address' || arg === '-a') {
-      const val = argv[++i] ?? '';
+      const val = tokens[++i] ?? '';
       for (const part of val.split(',')) {
         if (part.trim()) rawAddresses.push(part.trim());
       }
     } else if (arg === '--format' || arg === '-f') {
-      const val = argv[++i] ?? '';
+      const val = tokens[++i] ?? '';
       if (val !== 'table' && val !== 'json' && val !== 'csv') {
         throw new UsageError(`Unsupported format: ${val}. Use table, json, or csv.`);
       }
       format = val;
     } else if (arg === '--watch' || arg === '-w') {
-      const next = Number(argv[++i]);
+      const next = Number(tokens[++i]);
       if (!Number.isFinite(next) || next < 1) {
         throw new UsageError('--watch requires a number of seconds >= 1');
       }
@@ -257,7 +271,12 @@ function isDirectExecution(): boolean {
 
 if (isDirectExecution()) {
   main().catch((err) => {
-    const message = err instanceof Error ? err.message : String(err);
+    const message =
+      err instanceof Error
+        ? err.message
+        : typeof err === 'string'
+          ? err
+          : JSON.stringify(err) ?? String(err);
     console.error(`Error: ${message}`);
     process.exit(err instanceof UsageError ? 2 : 1);
   });

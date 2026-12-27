@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Include positions and open orders on builder-deployed HIP-3 perp DEXs by default, with account totals summed across the default DEX and HIP-3 DEXs, a per-DEX breakdown (`dexAccounts`), and `--no-hip3` / `includeHip3: false` to opt out.
+- Show spot pair names (for example `USOL/USDC`) instead of spot indexes (`@156`) in order and fill tables, and add `spotPairNames` to JSON.
+- Keep spot balances with negative totals, which can occur under portfolio margin.
+- Sort open orders newest first and note in tables when only the 25 most recent are shown.
+- Accept `--flag=value` syntax, honour `--timeout` values above 10 seconds, and explain the expected address format in invalid address errors.
+- Expand README with flag reference, captured mainnet example output, output fields, troubleshooting/FAQ, and security notes.
+
 ## 0.2.0 (2026-12-22)
 
 - Added pure zero-network `hyperliquid-positions-cli/analytics` subpath (`computeLiquidationBuffer`, `rankPositions`, `summariseWalletRisk`, `aggregatePortfolioRisk`) for liquidation distance tiers, margin utilisation, effective leverage, directional net exposure, and multi-wallet coin exposure rollups.

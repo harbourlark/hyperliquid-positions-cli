@@ -8,7 +8,9 @@
 
 If you extend this project or build authenticated automation on top of Siebly SDKs:
 
-- Use **Hyperliquid approved API wallets** (agent wallets) rather than your main wallet private key, and rotate them regularly.
+- Test on Hyperliquid testnet first.
+- Use a dedicated **Hyperliquid approved API wallet** (agent wallet) rather than your main wallet private key, and rotate it regularly.
+- Never grant **withdrawal permission** to a key or wallet used by a bot or monitoring tool.
 - For centralised exchange API keys (Binance, Bybit, OKX, Bitget, KuCoin, Gate.io, Coinbase, Kraken, HTX), always enforce **strict IP whitelists** and grant only the **minimum permissions** needed for the required capabilities (for example, read-only permissions for portfolio monitoring and never withdrawal permissions unless strictly required).
 - Keep secrets in environment variables or a dedicated secrets manager; never commit keys to source control.
 

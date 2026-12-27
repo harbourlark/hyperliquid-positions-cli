@@ -1,6 +1,12 @@
 import type { PortfolioRiskSummary, WalletRiskSummary } from './analytics.js';
 import type { WalletSnapshot } from './client.js';
 
+const MAX_TABLE_ORDERS = 25;
+
+function displayCoin(snapshot: WalletSnapshot, coin: string): string {
+  return snapshot.spotPairNames?.[coin] ?? coin;
+}
+
 function fmtUsd(value: number | null): string {
   if (value === null) return '-';
   const sign = value < 0 ? '-' : '';
@@ -41,6 +47,14 @@ export function formatSnapshotTable(snapshot: WalletSnapshot): string {
     `Account Value: ${fmtUsd(snapshot.accountValue)} | Notional: ${fmtUsd(snapshot.totalNotional)} | Margin Used: ${fmtUsd(snapshot.totalMarginUsed)} | Withdrawable: ${fmtUsd(snapshot.withdrawable)}`,
   );
 
+  const dexAccounts = snapshot.dexAccounts ?? [];
+  if (dexAccounts.length > 1) {
+    const parts = dexAccounts.map(
+      (d) => `${d.dex || 'default'} ${fmtUsd(d.accountValue)} (margin ${fmtUsd(d.totalMarginUsed)})`,
+    );
+    lines.push(`  By perp DEX: ${parts.join(' | ')}`);
+  }
+
   lines.push('');
   lines.push(`Perpetual Positions (${snapshot.positions.length})`);
   if (snapshot.positions.length === 0) {
@@ -72,15 +86,20 @@ export function formatSnapshotTable(snapshot: WalletSnapshot): string {
     if (snapshot.openOrders.length === 0) {
       lines.push('  No open orders.');
     } else {
-      const rows = snapshot.openOrders.slice(0, 25).map((o) => [
+      const rows = snapshot.openOrders.slice(0, MAX_TABLE_ORDERS).map((o) => [
         String(o.oid),
-        o.coin,
+        displayCoin(snapshot, o.coin),
         o.side === 'B' ? 'BUY' : 'SELL',
         o.sz,
         o.limitPx,
         new Date(o.timestamp).toISOString(),
       ]);
       lines.push(renderTable(['OID', 'Coin', 'Side', 'Size', 'Limit Px', 'Time (UTC)'], rows));
+      if (snapshot.openOrders.length > MAX_TABLE_ORDERS) {
+        lines.push(
+          `  Showing the ${MAX_TABLE_ORDERS} most recent of ${snapshot.openOrders.length} open orders. Use --format json for all of them.`,
+        );
+      }
     }
   }
 
@@ -114,7 +133,7 @@ export function formatSnapshotTable(snapshot: WalletSnapshot): string {
     } else {
       const rows = snapshot.recentFills.map((f) => [
         new Date(f.time).toISOString(),
-        f.coin,
+        displayCoin(snapshot, f.coin),
         f.dir || (f.side === 'B' ? 'BUY' : 'SELL'),
         f.sz,
         f.px,

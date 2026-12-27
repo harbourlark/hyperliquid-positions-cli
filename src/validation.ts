@@ -9,7 +9,7 @@ export function isValidEvmAddress(address: string): boolean {
 export function normalizeAddress(address: string): string {
   const trimmed = address.trim();
   if (!isValidEvmAddress(trimmed)) {
-    throw new Error(`Invalid Hyperliquid wallet address: ${address}`);
+    throw new Error(`Invalid Hyperliquid wallet address: ${JSON.stringify(address)}. Expected 0x followed by 40 hex characters.`);
   }
   return trimmed;
 }

@@ -15,9 +15,12 @@ export {
   type WalletRiskSummary,
 } from './analytics.js';
 export {
+  fetchMarketContext,
   fetchWalletSnapshot,
   fetchWalletSnapshots,
   isValidEvmAddress,
+  type DexAccountSummary,
+  type MarketContext,
   type NormalizedPosition,
   type WalletSnapshot,
   type WalletSnapshotOptions,
@@ -26,6 +29,7 @@ export {
   clearClientCache,
   getCachedNetworks,
   getHyperliquidRestClient,
+  getSpotPairNames,
   type HyperliquidNetwork,
 } from './clients.js';
 export {
