@@ -22,6 +22,11 @@
       "import": "./dist/format.js",
       "default": "./dist/format.js"
     },
+    "./history": {
+      "types": "./dist/history.d.ts",
+      "import": "./dist/history.js",
+      "default": "./dist/history.js"
+    },
     "./package.json": "./package.json"
   },
   "bin": {

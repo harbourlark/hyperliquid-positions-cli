@@ -12,6 +12,7 @@ Powered by [`@siebly/hyperliquid-api`](https://github.com/sieblyio/hyperliquid-a
 - Perpetual positions on the default perp DEX and on builder-deployed HIP-3 perp DEXs (coins such as `xyz:GOLD`), with side, size, entry price, live mid price, notional value, unrealised PnL, ROE %, leverage, margin used, and liquidation price
 - Built-in risk analytics (`--risk` flag and zero-network `hyperliquid-positions-cli/analytics` subpath): margin utilisation %, effective leverage, long/short/net exposure, liquidation buffer distance and risk tiers (`critical`, `warning`, `moderate`, `safe`), position ranking, and multi-wallet portfolio coin exposure rollups
 - Optional open orders (`--orders`), non-zero spot balances (`--spot`), active vault deposits (`--vaults`), and recent fills (`--fills <n>`)
+- Account history (`--history`, `--since`, `--until`): automatically paginated fills and funding payments over a time range, with per-market and daily summaries of volume, average buy and sell prices, closed PnL and funding, plus CSV and JSON exports
 - Output as aligned terminal tables (`table`), structured `json`, or `csv`
 - Live polling mode (`--watch <seconds>`) with clean `SIGINT`/`SIGTERM` teardown, `--timeout <ms>`, and `--testnet` support
 - Full TypeScript library exports reusing `@siebly/hyperliquid-api` types with zero hardcoded URLs
@@ -100,6 +101,12 @@ Addresses can be positional, passed with `--address`/`-a`, comma-separated, or m
 | `--vaults` | off | Include vault deposits with equity above zero |
 | `--fills <n>` | off | Include the `n` most recent fills (`1` to `500`) |
 | `--all` | off | Same as `--orders --spot --vaults --fills 10` (an explicit `--fills` wins) |
+| `--history <period>` | off | Show account history for a past period, such as `30m`, `12h`, `7d` or `2w` |
+| `--since <time>` | | Show account history from this inclusive time; continues to now unless `--until` is set |
+| `--until <time>` | now | Inclusive end of account history; by itself, reads the preceding seven days |
+| `--coin <coins>` | all | Filter account history by market; repeatable or comma-separated |
+| `--max-pages <n>` | `10` | Maximum history requests separately for fills and funding (`1` to `100`) |
+| `--events` | off | Show individual fills and funding payments in history mode |
 | `--no-hip3` | off | Only read the default perp DEX; skip builder-deployed HIP-3 DEXs |
 | `--testnet` | off | Query Hyperliquid testnet instead of mainnet |
 | `--timeout <ms>` | `15000` | Per-request timeout in milliseconds (`100` to `120000`) |
@@ -338,6 +345,26 @@ Error: Invalid Hyperliquid wallet address: "0x123". Expected 0x followed by 40 h
 
 Liquidation buffer tiers: `critical` below 5%, `warning` below 15%, `moderate` below 30%, `safe` at 30% or more, and `none` when no liquidation price is reported.
 
+## Account history
+
+Read the previous seven days of fills and funding payments:
+
+```bash
+hyperliquid-positions 0x7b7f72a28fe109fa703eeed7984f2a8a68fedee2 --history 7d
+```
+
+Filter markets and export individual events for a fixed time range:
+
+```bash
+hyperliquid-positions 0x7b7f72a28fe109fa703eeed7984f2a8a68fedee2 --since 2026-12-01 --until 2026-12-08 --coin BTC,xyz:GOLD,USOL/USDC --events --format csv > events.csv
+```
+
+Both ends of the range are inclusive. `--since` and `--until` accept a UTC date (`YYYY-MM-DD`, meaning 00:00 UTC at the start of that date), an ISO 8601 timestamp with `Z` or an offset, or Unix milliseconds. `--history` can be combined with `--until` to count backwards from that time. History mode also supports multiple wallets, `--no-hip3`, `--testnet` and `--timeout`; it is a separate report and cannot be combined with snapshot options or `--watch`.
+
+The table shows each market's fill count, volume, size-weighted average buy and sell prices, closed PnL and net funding, followed by daily summaries for the default perp DEX. Positive funding means the wallet received funding. Combined values are closed PnL as reported by Hyperliquid plus net funding. Spot and HIP-3 markets are reported separately because they can use different currencies. JSON contains all summaries and individual events. CSV contains one summary row per market, or one row per event with `--events`.
+
+The tool follows Hyperliquid's overlapping page boundaries and removes duplicate records. If the page limit is reached, it returns the retrieved data with a warning, sets `complete` to `false` in JSON and CSV, and exits successfully. Increase `--max-pages` or choose a shorter range to retrieve the rest. Pages start at the earliest time, so a truncated report contains the earlier part of the range. Hyperliquid only provides the 10,000 most recent fills for a wallet.
+
 ## HIP-3, spot, and coin names
 
 - **HIP-3 positions.** Hyperliquid keeps positions on each builder-deployed perp DEX separately, so a plain account query only returns default DEX positions. This tool lists the HIP-3 DEXs (`perpDexs`) and reads each one, so positions such as `xyz:GOLD` and their open orders are included by default. Account totals add up the default DEX and all HIP-3 DEXs. Use `--no-hip3` (or `includeHip3: false` in the library) to read only the default DEX, which is faster, especially on testnet where there are many HIP-3 DEXs.
@@ -378,6 +405,25 @@ const batch = await fetchWalletSnapshots([
 const portfolio = aggregatePortfolioRisk(batch);
 console.log(portfolio.totalAccountValue, portfolio.topCoinsByNotional.slice(0, 5));
 ```
+
+### Account history library
+
+```ts
+import { fetchAccountHistory } from 'hyperliquid-positions-cli/history';
+import { formatAccountHistoryCsv } from 'hyperliquid-positions-cli';
+
+const history = await fetchAccountHistory('0x7b7f72a28fe109fa703eeed7984f2a8a68fedee2', {
+  startTime: Date.parse('2026-12-01T00:00:00Z'),
+  endTime: Date.parse('2026-12-08T00:00:00Z'),
+  coins: ['BTC', 'ETH'],
+  maxPages: 20,
+});
+
+console.log(history.markets, history.defaultPerpDaily, history.complete);
+const csv = formatAccountHistoryCsv([history], { events: true });
+```
+
+`fetchAccountHistory` accepts the same public address and defaults to the previous seven days, with the same `testnet`, `timeoutMs` and `includeHip3` options as wallet snapshots. See the [Hyperliquid SDK documentation](https://docs.siebly.com/hyperliquid/) for the underlying `getUserFillsByTime` and `getUserFundingHistory` methods. You can also pass an existing SDK `RestClient` as `client`.
 
 ### Library options
 

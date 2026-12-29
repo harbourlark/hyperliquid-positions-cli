@@ -10,6 +10,16 @@ import {
   formatSnapshotsCsv,
   formatSnapshotTable,
 } from './format.js';
+import {
+  DEFAULT_HISTORY_MAX_PAGES,
+  fetchAccountHistory,
+  parseHistoryDuration,
+  parseHistoryTime,
+  validateHistoryOptions,
+  type AccountHistory,
+  type AccountHistoryOptions,
+} from './history.js';
+import { formatAccountHistoryCsv, formatAccountHistoryTable } from './history-format.js';
 import { dedupeAddresses, validateFillsLimit, validateTimeoutMs } from './validation.js';
 
 type OutputFormat = 'table' | 'json' | 'csv';
@@ -29,6 +39,9 @@ interface CliArgs {
   options: WalletSnapshotOptions;
   help: boolean;
   version: boolean;
+  history?: AccountHistoryOptions;
+  historyDurationMs?: number;
+  events?: boolean;
 }
 
 function getVersion(): string {
@@ -60,6 +73,12 @@ Options:
   --testnet              Query Hyperliquid testnet instead of mainnet
   --timeout <ms>         Per-request timeout in milliseconds (default: 15000)
   --watch, -w <sec>      Poll and refresh every N seconds
+  --history <period>     Show fills and funding history for a period (for example 24h, 7d, 2w)
+  --since <time>         History start (UTC date, ISO timestamp or Unix milliseconds)
+  --until <time>         History end (inclusive); use with --history or --since
+  --coin <coins>         Filter history by market (repeatable or comma-separated)
+  --max-pages <n>        Maximum history pages per data source, fills and funding (default: 10)
+  --events               Show individual fills and funding payments in history mode
   --version, -v          Show CLI version
   --help, -h             Show this help message
 
@@ -76,6 +95,10 @@ export function parseArgs(argv: string[]): CliArgs {
   let help = false;
   let version = false;
   const options: WalletSnapshotOptions = {};
+  const historyInput: Partial<Record<'--history' | '--since' | '--until' | '--max-pages', string>> = {};
+  const historyCoins: string[] = [];
+  let events = false;
+  const snapshotFlags: string[] = [];
 
   // Accept --flag=value as well as --flag value.
   const tokens: string[] = [];
@@ -90,7 +113,28 @@ export function parseArgs(argv: string[]): CliArgs {
 
   for (let i = 0; i < tokens.length; i++) {
     const arg = tokens[i] ?? '';
-    if (arg === '--help' || arg === '-h') {
+    if (['--risk', '--orders', '--spot', '--vaults', '--all', '--fills', '--watch', '-w'].includes(arg)) {
+      snapshotFlags.push(arg);
+    }
+    if (arg === '--history' || arg === '--since' || arg === '--until' || arg === '--max-pages') {
+      const value = tokens[++i];
+      if (value === undefined || value === '' || value.startsWith('--')) {
+        throw new UsageError(`${arg} requires a value.`);
+      }
+      if (historyInput[arg] !== undefined) {
+        throw new UsageError(`${arg} can only be specified once.`);
+      }
+      historyInput[arg] = value;
+    } else if (arg === '--coin') {
+      const value = tokens[++i] ?? '';
+      const parts = value.split(',').map((part) => part.trim());
+      if (parts.some((part) => part === '' || part.startsWith('--'))) {
+        throw new UsageError('--coin requires one or more comma-separated market names.');
+      }
+      historyCoins.push(...parts);
+    } else if (arg === '--events') {
+      events = true;
+    } else if (arg === '--help' || arg === '-h') {
       help = true;
     } else if (arg === '--version' || arg === '-v') {
       version = true;
@@ -169,10 +213,98 @@ export function parseArgs(argv: string[]): CliArgs {
     }
   }
 
-  return { addresses, format, watchSec, risk, options, help, version };
+  let history: AccountHistoryOptions | undefined;
+  let historyDurationMs: number | undefined;
+  const historyMode =
+    historyInput['--history'] !== undefined ||
+    historyInput['--since'] !== undefined ||
+    historyInput['--until'] !== undefined;
+  if (!help && !version) {
+    if (!historyMode) {
+      if (historyCoins.length > 0 || events || historyInput['--max-pages'] !== undefined) {
+        throw new UsageError('--coin, --events and --max-pages require --history, --since or --until.');
+      }
+    } else {
+      if (snapshotFlags.length > 0) {
+        throw new UsageError(`Account history cannot be combined with ${snapshotFlags[0]}.`);
+      }
+      if (historyInput['--history'] !== undefined && historyInput['--since'] !== undefined) {
+        throw new UsageError('Use either --history or --since, not both.');
+      }
+      try {
+        history = {};
+        if (historyInput['--since'] !== undefined) {
+          history.startTime = parseHistoryTime(historyInput['--since']);
+        }
+        if (historyInput['--until'] !== undefined) {
+          history.endTime = parseHistoryTime(historyInput['--until']);
+        }
+        if (historyInput['--history'] !== undefined) {
+          historyDurationMs = parseHistoryDuration(historyInput['--history']);
+          history.startTime = Math.max(0, (history.endTime ?? Date.now()) - historyDurationMs);
+        }
+        const maxPages = historyInput['--max-pages'];
+        if (maxPages !== undefined && !/^\d+$/.test(maxPages)) {
+          throw new Error('--max-pages must be an integer between 1 and 100.');
+        }
+        history.maxPages = maxPages === undefined ? DEFAULT_HISTORY_MAX_PAGES : Number(maxPages);
+        validateHistoryOptions({
+          ...history,
+          ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+        });
+        history.testnet = Boolean(options.testnet);
+        history.includeHip3 = options.includeHip3 ?? true;
+        if (options.timeoutMs !== undefined) history.timeoutMs = options.timeoutMs;
+        if (historyCoins.length > 0) history.coins = historyCoins;
+      } catch (err) {
+        throw new UsageError(err instanceof Error ? err.message : String(err));
+      }
+    }
+  }
+
+  return {
+    addresses, format, watchSec, risk, options, help, version,
+    ...(history ? { history } : {}),
+    ...(historyDurationMs !== undefined ? { historyDurationMs } : {}),
+    ...(events ? { events } : {}),
+  };
+}
+
+async function runHistory(args: CliArgs): Promise<void> {
+  const options = { ...args.history! };
+  const endTime = options.endTime ?? Date.now();
+  options.endTime = endTime;
+  if (args.historyDurationMs !== undefined) {
+    options.startTime = Math.max(0, endTime - args.historyDurationMs);
+  } else if (options.startTime === undefined) {
+    options.startTime = Math.max(0, endTime - 7 * 86_400_000);
+  }
+  const histories: AccountHistory[] = [];
+  // Read wallets sequentially to limit the request weight of historical queries.
+  for (const address of args.addresses) {
+    histories.push(await fetchAccountHistory(address, options));
+  }
+  if (args.format === 'json') {
+    console.log(JSON.stringify(histories.length === 1 ? histories[0] : histories, null, 2));
+  } else if (args.format === 'csv') {
+    console.log(formatAccountHistoryCsv(histories, { events: Boolean(args.events) }));
+    for (const history of histories) {
+      for (const warning of history.warnings) console.error(`Warning (${history.address}): ${warning}`);
+    }
+  } else {
+    console.log(
+      histories
+        .map((history) => formatAccountHistoryTable(history, { events: Boolean(args.events) }))
+        .join('\n\n' + '-'.repeat(72) + '\n\n'),
+    );
+  }
 }
 
 async function runOnce(args: CliArgs): Promise<void> {
+  if (args.history) {
+    await runHistory(args);
+    return;
+  }
   const snapshots = await fetchWalletSnapshots(args.addresses, args.options);
 
   if (args.format === 'json') {

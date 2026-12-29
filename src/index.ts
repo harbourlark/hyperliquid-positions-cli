@@ -48,3 +48,26 @@ export {
   validateFillsLimit,
   validateTimeoutMs,
 } from './validation.js';
+
+export {
+  DEFAULT_HISTORY_MAX_PAGES,
+  fetchAccountHistory,
+  parseHistoryDuration,
+  parseHistoryTime,
+  validateHistoryOptions,
+  type AccountHistory,
+  type AccountHistoryClient,
+  type AccountHistoryOptions,
+  type HistoryDay,
+  type HistoryEvent,
+  type HistoryFill,
+  type HistoryFunding,
+  type HistoryMarket,
+  type HistoryPagination,
+  type HistoryTotals,
+} from './history.js';
+export {
+  formatAccountHistoryCsv,
+  formatAccountHistoryTable,
+  type HistoryFormatOptions,
+} from './history-format.js';

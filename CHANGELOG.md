@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add paginated account history for fills and funding payments, with time ranges, market filters, per-market and daily summaries, incomplete-data warnings, and table, JSON and CSV exports (`--history`, `--since`, `--until`, `fetchAccountHistory`).
+
 - Include positions and open orders on builder-deployed HIP-3 perp DEXs by default, with account totals summed across the default DEX and HIP-3 DEXs, a per-DEX breakdown (`dexAccounts`), and `--no-hip3` / `includeHip3: false` to opt out.
 - Show spot pair names (for example `USOL/USDC`) instead of spot indexes (`@156`) in order and fill tables, and add `spotPairNames` to JSON.
 - Keep spot balances with negative totals, which can occur under portfolio margin.
