@@ -12,12 +12,13 @@
 npx hyperliquid-positions-cli --help
 ```
 
-Usage: `npx hyperliquid-positions-cli <0xAddress> [options]`. Flags: `--address`/`-a`, `--format`/`-f` (table, json, csv), `--risk`, `--orders`, `--spot`, `--vaults`, `--fills <n>`, `--all`, `--history`, `--since`, `--until`, `--coin`, `--max-pages`, `--events`, `--no-hip3`, `--testnet`, `--timeout <ms>`, `--watch`/`-w <sec>`, `--version`, `--help`. `HYPERLIQUID_ADDRESS` is the fallback address. Positions on builder-deployed HIP-3 perp DEXs (for example `xyz:GOLD`) are included by default. Full flag reference, captured mainnet example output, library options, and troubleshooting: https://github.com/harbourlark/hyperliquid-positions-cli#readme
+Usage: `npx hyperliquid-positions-cli <0xAddress> [options]`. Flags: `--address`/`-a`, `--format`/`-f` (table, json, csv), `--risk`, `--orders`, `--spot`, `--vaults`, `--fills <n>`, `--all`, `--history`, `--since`, `--until`, `--coin`, `--max-pages`, `--events`, `--liquidations`, `--include-counterparty`, `--no-hip3`, `--testnet`, `--timeout <ms>`, `--watch`/`-w <sec>`, `--version`, `--help`. `HYPERLIQUID_ADDRESS` is the fallback address. Positions on builder-deployed HIP-3 perp DEXs (for example `xyz:GOLD`) are included by default. Full flag reference, captured mainnet example output, library options, and troubleshooting: https://github.com/harbourlark/hyperliquid-positions-cli#readme
 
 ## Key Source Files
 
 - `src/cli.ts`: CLI entry point (`hyperliquid-positions`) for inspecting Hyperliquid wallet positions, open orders, spot balances, fills, and vault deposits
 - `src/history.ts` and `src/history-format.ts`: Paginated account history for fills and funding payments (`fetchAccountHistory`, exported from `hyperliquid-positions-cli/history`)
+- `src/liquidations.ts`: Ledger and fill liquidation history (`fetchLiquidationHistory`)
 - `src/analytics.ts`: Margin utilisation, liquidation buffer, leverage, and net exposure calculations
 - `src/client.ts` and `src/clients.ts`: Read-only `@siebly/hyperliquid-api` client setup
 - `src/format.ts`: Terminal table and JSON output formatters

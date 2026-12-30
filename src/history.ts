@@ -236,7 +236,7 @@ function fundingKey(entry: UserFunding): string {
   return JSON.stringify([entry.time, entry.hash, coin, usdc, szi, fundingRate, nSamples]);
 }
 
-async function paginate<T extends { time: number }>(
+export async function paginate<T extends { time: number }>(
   load: (startTime: number) => Promise<T[]>,
   keyOf: (row: T) => string,
   startTime: number,

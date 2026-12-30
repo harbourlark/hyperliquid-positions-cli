@@ -12,6 +12,7 @@ Powered by [`@siebly/hyperliquid-api`](https://github.com/sieblyio/hyperliquid-a
 - Perpetual positions on the default perp DEX and on builder-deployed HIP-3 perp DEXs (coins such as `xyz:GOLD`), with side, size, entry price, live mid price, notional value, unrealised PnL, ROE %, leverage, margin used, and liquidation price
 - Built-in risk analytics (`--risk` flag and zero-network `hyperliquid-positions-cli/analytics` subpath): margin utilisation %, effective leverage, long/short/net exposure, liquidation buffer distance and risk tiers (`critical`, `warning`, `moderate`, `safe`), position ranking, and multi-wallet portfolio coin exposure rollups
 - Optional open orders (`--orders`), non-zero spot balances (`--spot`), active vault deposits (`--vaults`), and recent fills (`--fills <n>`)
+- Liquidation history (`--liquidations`): past market and backstop liquidations from fills and the account ledger, with separation of the wallet's own liquidations from counterparty fills
 - Account history (`--history`, `--since`, `--until`): automatically paginated fills and funding payments over a time range, with per-market and daily summaries of volume, average buy and sell prices, closed PnL and funding, plus CSV and JSON exports
 - Output as aligned terminal tables (`table`), structured `json`, or `csv`
 - Live polling mode (`--watch <seconds>`) with clean `SIGINT`/`SIGTERM` teardown, `--timeout <ms>`, and `--testnet` support
@@ -107,6 +108,8 @@ Addresses can be positional, passed with `--address`/`-a`, comma-separated, or m
 | `--coin <coins>` | all | Filter account history by market; repeatable or comma-separated |
 | `--max-pages <n>` | `10` | Maximum history requests separately for fills and funding (`1` to `100`) |
 | `--events` | off | Show individual fills and funding payments in history mode |
+| `--liquidations` | off | Show past liquidations; combine with history time and market filters. Defaults to the previous seven days |
+| `--include-counterparty` | off | With `--liquidations`, include fills where the wallet took the other side of another user's liquidation |
 | `--no-hip3` | off | Only read the default perp DEX; skip builder-deployed HIP-3 DEXs |
 | `--testnet` | off | Query Hyperliquid testnet instead of mainnet |
 | `--timeout <ms>` | `15000` | Per-request timeout in milliseconds (`100` to `120000`) |
@@ -365,6 +368,31 @@ Both ends of the range are inclusive. `--since` and `--until` accept a UTC date 
 The table shows each market's fill count, volume, size-weighted average buy and sell prices, closed PnL and net funding, followed by daily summaries for the default perp DEX. Positive funding means the wallet received funding. Combined values are closed PnL as reported by Hyperliquid plus net funding. Spot and HIP-3 markets are reported separately because they can use different currencies. JSON contains all summaries and individual events. CSV contains one summary row per market, or one row per event with `--events`.
 
 The tool follows Hyperliquid's overlapping page boundaries and removes duplicate records. If the page limit is reached, it returns the retrieved data with a warning, sets `complete` to `false` in JSON and CSV, and exits successfully. Increase `--max-pages` or choose a shorter range to retrieve the rest. Pages start at the earliest time, so a truncated report contains the earlier part of the range. Hyperliquid only provides the 10,000 most recent fills for a wallet.
+
+## Liquidation history
+
+Read a wallet's liquidations over the last 30 days, or export them for several wallets:
+
+```bash
+hyperliquid-positions 0x7b7f72a28fe109fa703eeed7984f2a8a68fedee2 --liquidations --history 30d
+hyperliquid-positions 0xWalletA 0xWalletB --liquidations --since 2026-12-01 --coin BTC,ETH --format csv > liquidations.csv
+```
+
+The report reads the public account ledger and trade fills through [`@siebly/hyperliquid-api`](https://docs.siebly.com/hyperliquid/). It supports the same time ranges, market filters, `--no-hip3`, `--max-pages`, testnet and timeout options as account history. Fills show the execution price, mark price, liquidation method (`market` or `backstop`) and closed PnL. By default, the report includes only fills where the requested wallet was liquidated, plus fills for which Hyperliquid does not identify the liquidated user (shown as `unknown`). Add `--include-counterparty` to see fills where the wallet traded against another user's liquidation.
+
+Ledger entries and fills are separate records because both sources can describe the same liquidation. Do not add their values together. A ledger entry's notional value covers the whole entry, even when a market filter hides some of its positions. Summary tables and JSON market summaries include only the requested wallet's liquidated fills. The table displays the latest 50 entries of each type; JSON and CSV include every retrieved entry.
+
+```typescript
+import { fetchLiquidationHistory } from 'hyperliquid-positions-cli';
+
+const report = await fetchLiquidationHistory('0x7b7f72a28fe109fa703eeed7984f2a8a68fedee2', {
+  startTime: Date.now() - 30 * 24 * 60 * 60 * 1000,
+  coins: ['BTC', 'ETH'],
+});
+console.log(report.fills, report.ledger, report.markets);
+```
+
+For more Hyperliquid integrations, see [Siebly](https://siebly.io/) and [Siebly's exchange SDK catalogue](https://siebly.com/).
 
 ## Track wallet changes
 

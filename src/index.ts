@@ -86,3 +86,14 @@ export {
   type WalletChangeReport,
   type WalletState,
 } from './changes.js';
+export {
+  fetchLiquidationHistory,
+  formatLiquidationHistoryCsv,
+  formatLiquidationHistoryTable,
+  type LedgerLiquidation,
+  type LiquidationFill,
+  type LiquidationHistory,
+  type LiquidationHistoryClient,
+  type LiquidationHistoryOptions,
+  type LiquidationMarket,
+} from './liquidations.js';

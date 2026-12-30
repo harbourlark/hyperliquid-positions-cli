@@ -21,6 +21,13 @@ import {
 } from './history.js';
 import { formatAccountHistoryCsv, formatAccountHistoryTable } from './history-format.js';
 import { dedupeAddresses, validateFillsLimit, validateTimeoutMs } from './validation.js';
+import {
+  fetchLiquidationHistory,
+  formatLiquidationHistoryCsv,
+  formatLiquidationHistoryTable,
+  type LiquidationHistory,
+  type LiquidationHistoryOptions,
+} from './liquidations.js';
 import { resolve } from 'node:path';
 import {
   createWalletChangeTracker,
@@ -50,6 +57,8 @@ interface CliArgs {
   historyDurationMs?: number;
   events?: boolean;
   changes?: TrackWalletChangesOptions;
+  liquidations?: boolean;
+  includeCounterparty?: boolean;
 }
 
 function getVersion(): string {
@@ -87,6 +96,8 @@ Options:
   --coin <coins>         Filter history by market (repeatable or comma-separated)
   --max-pages <n>        Maximum history pages per data source, fills and funding (default: 10)
   --events               Show individual fills and funding payments in history mode
+  --liquidations         Show past liquidations from the ledger and fills (default: last 7 days)
+  --include-counterparty Include fills where the wallet took the other side of a liquidation
   --changes              Show only changes to positions, liquidation risk, orders and balances
   --state <file>         Save change tracking state between runs (requires --changes)
   --record <file>        Append detected changes to a JSON Lines file (requires --changes)
@@ -112,6 +123,8 @@ export function parseArgs(argv: string[]): CliArgs {
   const historyCoins: string[] = [];
   let events = false;
   const snapshotFlags: string[] = [];
+  let liquidations = false;
+  let includeCounterparty = false;
   let changesMode = false;
   const changeInput: Partial<Record<'--state' | '--record' | '--liquidation-alert' | '--account-change', string>> = {};
 
@@ -156,6 +169,10 @@ export function parseArgs(argv: string[]): CliArgs {
         throw new UsageError('--coin requires one or more comma-separated market names.');
       }
       historyCoins.push(...parts);
+    } else if (arg === '--liquidations') {
+      liquidations = true;
+    } else if (arg === '--include-counterparty') {
+      includeCounterparty = true;
     } else if (arg === '--events') {
       events = true;
     } else if (arg === '--help' || arg === '-h') {
@@ -239,14 +256,21 @@ export function parseArgs(argv: string[]): CliArgs {
 
   let history: AccountHistoryOptions | undefined;
   let historyDurationMs: number | undefined;
+  if (!help && !version && liquidations && events) {
+    throw new UsageError('--events is not used with --liquidations; liquidation history already shows events.');
+  }
+  if (!help && !version && includeCounterparty && !liquidations) {
+    throw new UsageError('--include-counterparty requires --liquidations.');
+  }
   const historyMode =
+    liquidations ||
     historyInput['--history'] !== undefined ||
     historyInput['--since'] !== undefined ||
     historyInput['--until'] !== undefined;
   if (!help && !version) {
     if (!historyMode) {
       if (historyCoins.length > 0 || events || historyInput['--max-pages'] !== undefined) {
-        throw new UsageError('--coin, --events and --max-pages require --history, --since or --until.');
+        throw new UsageError('--coin, --events and --max-pages require --history, --since, --until or --liquidations.');
       }
     } else {
       if (snapshotFlags.length > 0) {
@@ -324,6 +348,8 @@ export function parseArgs(argv: string[]): CliArgs {
     ...(history ? { history } : {}),
     ...(historyDurationMs !== undefined ? { historyDurationMs } : {}),
     ...(events ? { events } : {}),
+    ...(liquidations ? { liquidations } : {}),
+    ...(includeCounterparty ? { includeCounterparty } : {}),
   };
 }
 
@@ -335,6 +361,35 @@ async function runHistory(args: CliArgs): Promise<void> {
     options.startTime = Math.max(0, endTime - args.historyDurationMs);
   } else if (options.startTime === undefined) {
     options.startTime = Math.max(0, endTime - 7 * 86_400_000);
+  }
+  if (args.liquidations) {
+    const results: LiquidationHistory[] = [];
+    const liquidationOptions: LiquidationHistoryOptions = {
+      testnet: Boolean(options.testnet),
+      startTime: options.startTime,
+      endTime,
+      ...(options.coins ? { coins: options.coins } : {}),
+      ...(options.includeHip3 !== undefined ? { includeHip3: options.includeHip3 } : {}),
+      ...(options.maxPages !== undefined ? { maxPages: options.maxPages } : {}),
+      ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+    };
+    for (const address of args.addresses) {
+      results.push(await fetchLiquidationHistory(address, {
+        ...liquidationOptions,
+        includeCounterparty: Boolean(args.includeCounterparty),
+      }));
+    }
+    if (args.format === 'json') {
+      console.log(JSON.stringify(results.length === 1 ? results[0] : results, null, 2));
+    } else if (args.format === 'csv') {
+      console.log(formatLiquidationHistoryCsv(results));
+      for (const result of results) {
+        for (const warning of result.warnings) console.error(`Warning (${result.address}): ${warning}`);
+      }
+    } else {
+      console.log(results.map(formatLiquidationHistoryTable).join('\n\n' + '-'.repeat(72) + '\n\n'));
+    }
+    return;
   }
   const histories: AccountHistory[] = [];
   // Read wallets sequentially to limit the request weight of historical queries.
