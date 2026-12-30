@@ -21,6 +21,13 @@ import {
 } from './history.js';
 import { formatAccountHistoryCsv, formatAccountHistoryTable } from './history-format.js';
 import { dedupeAddresses, validateFillsLimit, validateTimeoutMs } from './validation.js';
+import { resolve } from 'node:path';
+import {
+  createWalletChangeTracker,
+  formatWalletChanges,
+  validateWalletChangeOptions,
+  type TrackWalletChangesOptions,
+} from './changes.js';
 
 type OutputFormat = 'table' | 'json' | 'csv';
 
@@ -42,6 +49,7 @@ interface CliArgs {
   history?: AccountHistoryOptions;
   historyDurationMs?: number;
   events?: boolean;
+  changes?: TrackWalletChangesOptions;
 }
 
 function getVersion(): string {
@@ -79,6 +87,11 @@ Options:
   --coin <coins>         Filter history by market (repeatable or comma-separated)
   --max-pages <n>        Maximum history pages per data source, fills and funding (default: 10)
   --events               Show individual fills and funding payments in history mode
+  --changes              Show only changes to positions, liquidation risk, orders and balances
+  --state <file>         Save change tracking state between runs (requires --changes)
+  --record <file>        Append detected changes to a JSON Lines file (requires --changes)
+  --liquidation-alert <pct>  Liquidation alert distance in percent (default: 10)
+  --account-change <pct> Report account value changes of at least this percent (default: 5)
   --version, -v          Show CLI version
   --help, -h             Show this help message
 
@@ -99,6 +112,8 @@ export function parseArgs(argv: string[]): CliArgs {
   const historyCoins: string[] = [];
   let events = false;
   const snapshotFlags: string[] = [];
+  let changesMode = false;
+  const changeInput: Partial<Record<'--state' | '--record' | '--liquidation-alert' | '--account-change', string>> = {};
 
   // Accept --flag=value as well as --flag value.
   const tokens: string[] = [];
@@ -116,7 +131,16 @@ export function parseArgs(argv: string[]): CliArgs {
     if (['--risk', '--orders', '--spot', '--vaults', '--all', '--fills', '--watch', '-w'].includes(arg)) {
       snapshotFlags.push(arg);
     }
-    if (arg === '--history' || arg === '--since' || arg === '--until' || arg === '--max-pages') {
+    if (arg === '--changes') {
+      changesMode = true;
+    } else if (arg === '--state' || arg === '--record' || arg === '--liquidation-alert' || arg === '--account-change') {
+      const value = tokens[++i];
+      if (value === undefined || value === '' || value.startsWith('--')) {
+        throw new UsageError(arg + ' requires a value.');
+      }
+      if (changeInput[arg] !== undefined) throw new UsageError(arg + ' can only be specified once.');
+      changeInput[arg] = value;
+    } else if (arg === '--history' || arg === '--since' || arg === '--until' || arg === '--max-pages') {
       const value = tokens[++i];
       if (value === undefined || value === '' || value.startsWith('--')) {
         throw new UsageError(`${arg} requires a value.`);
@@ -262,7 +286,40 @@ export function parseArgs(argv: string[]): CliArgs {
     }
   }
 
+  if (!help && !version && !changesMode && Object.keys(changeInput).length > 0) {
+    throw new UsageError('--state, --record, --liquidation-alert and --account-change require --changes.');
+  }
+  let changes: TrackWalletChangesOptions | undefined;
+  if (changesMode && !help && !version) {
+    if (historyMode) throw new UsageError('--changes cannot be combined with account history.');
+    if (risk) throw new UsageError('--changes cannot be combined with --risk.');
+    if (snapshotFlags.includes('--fills')) throw new UsageError('--changes cannot be combined with --fills.');
+    if (!changeInput['--state'] && watchSec === null) {
+      throw new UsageError('--changes requires --state <file> or --watch <seconds>.');
+    }
+    try {
+      changes = {
+        ...options,
+        ...validateWalletChangeOptions({
+          ...(changeInput['--liquidation-alert'] !== undefined
+            ? { liquidationAlertPct: Number(changeInput['--liquidation-alert']) } : {}),
+          ...(changeInput['--account-change'] !== undefined
+            ? { accountChangePct: Number(changeInput['--account-change']) } : {}),
+        }),
+      };
+      delete changes.fillsLimit;
+      if (changeInput['--state']) changes.stateFile = changeInput['--state'];
+      if (changeInput['--record']) changes.recordFile = changeInput['--record'];
+      if (changes.stateFile && changes.recordFile && resolve(changes.stateFile) === resolve(changes.recordFile)) {
+        throw new Error('The state file and recording file must be different.');
+      }
+    } catch (error) {
+      throw new UsageError(error instanceof Error ? error.message : String(error));
+    }
+  }
+
   return {
+    ...(changes ? { changes } : {}),
     addresses, format, watchSec, risk, options, help, version,
     ...(history ? { history } : {}),
     ...(historyDurationMs !== undefined ? { historyDurationMs } : {}),
@@ -301,6 +358,10 @@ async function runHistory(args: CliArgs): Promise<void> {
 }
 
 async function runOnce(args: CliArgs): Promise<void> {
+  if (args.changes) {
+    await runChanges(args);
+    return;
+  }
   if (args.history) {
     await runHistory(args);
     return;
@@ -344,6 +405,17 @@ async function runOnce(args: CliArgs): Promise<void> {
   }
 }
 
+let changesTracker: ReturnType<typeof createWalletChangeTracker> | undefined;
+let changesCsvStarted = false;
+
+async function runChanges(args: CliArgs): Promise<void> {
+  changesTracker ??= createWalletChangeTracker(args.addresses, args.changes);
+  const report = await changesTracker.poll();
+  const text = formatWalletChanges(report, args.format, { csvHeader: !changesCsvStarted });
+  if (args.format === 'csv') changesCsvStarted = true;
+  if (text) console.log(text);
+}
+
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
 
@@ -375,7 +447,7 @@ async function main(): Promise<void> {
   process.on('SIGTERM', stop);
 
   while (!stopped) {
-    if (process.stdout.isTTY) {
+    if (process.stdout.isTTY && !args.changes) {
       process.stdout.write('\x1Bc');
     }
     try {

@@ -71,3 +71,18 @@ export {
   formatAccountHistoryTable,
   type HistoryFormatOptions,
 } from './history-format.js';
+
+export {
+  createWalletChangeTracker,
+  diffWalletSnapshots,
+  formatWalletChanges,
+  readWalletState,
+  updateWalletState,
+  validateWalletChangeOptions,
+  type TrackWalletChangesOptions,
+  type WalletChange,
+  type WalletChangeCategory,
+  type WalletChangeOptions,
+  type WalletChangeReport,
+  type WalletState,
+} from './changes.js';

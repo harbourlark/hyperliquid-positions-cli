@@ -110,6 +110,7 @@ Addresses can be positional, passed with `--address`/`-a`, comma-separated, or m
 | `--no-hip3` | off | Only read the default perp DEX; skip builder-deployed HIP-3 DEXs |
 | `--testnet` | off | Query Hyperliquid testnet instead of mainnet |
 | `--timeout <ms>` | `15000` | Per-request timeout in milliseconds (`100` to `120000`) |
+| `--changes` | off | Report changes to positions, liquidation risk, account value and selected wallet data; see [Track wallet changes](#track-wallet-changes) |
 | `--watch, -w <sec>` | off | Poll and refresh every `N` seconds (`N` >= 1). Clears the screen when stdout is a terminal |
 | `--version, -v` | | Print the package version |
 | `--help, -h` | | Show usage |
@@ -364,6 +365,43 @@ Both ends of the range are inclusive. `--since` and `--until` accept a UTC date 
 The table shows each market's fill count, volume, size-weighted average buy and sell prices, closed PnL and net funding, followed by daily summaries for the default perp DEX. Positive funding means the wallet received funding. Combined values are closed PnL as reported by Hyperliquid plus net funding. Spot and HIP-3 markets are reported separately because they can use different currencies. JSON contains all summaries and individual events. CSV contains one summary row per market, or one row per event with `--events`.
 
 The tool follows Hyperliquid's overlapping page boundaries and removes duplicate records. If the page limit is reached, it returns the retrieved data with a warning, sets `complete` to `false` in JSON and CSV, and exits successfully. Increase `--max-pages` or choose a shorter range to retrieve the rest. Pages start at the earliest time, so a truncated report contains the earlier part of the range. Hyperliquid only provides the 10,000 most recent fills for a wallet.
+
+## Track wallet changes
+
+Use `--changes` to report only changes between wallet snapshots. Positions and their leverage, liquidation alerts and account value are always tracked. Add `--orders`, `--spot` and `--vaults` to include those records.
+
+```sh
+npx hyperliquid-positions-cli 0x093ed25153a6f25dffa8d500407a1fa04af860a3 --changes --state wallets.json --orders --spot --vaults --record changes.jsonl
+
+hyperliquid-positions 0x093ed25153a6f25dffa8d500407a1fa04af860a3 --changes --watch 30 --liquidation-alert 5 --format json
+```
+
+| Flag | Description |
+| --- | --- |
+| `--changes` | Show changes instead of full snapshots |
+| `--state <file>` | Keep the baseline between runs, suitable for scheduled jobs |
+| `--record <file>` | Append changes to a JSON Lines file |
+| `--liquidation-alert <pct>` | Alert when a position enters this percentage distance from liquidation (default: 10) |
+| `--account-change <pct>` | Report account value changes of at least this percentage from the last reported value (default: 5) |
+
+The first run saves a baseline. Subsequent runs report opened, increased, reduced, reversed and closed positions, leverage changes, liquidation threshold crossings, orders, spot balances, vault equity and significant account value changes. An order that is no longer open may have been filled or cancelled; check account history to distinguish these cases.
+
+Table, JSON and CSV output are supported. Watched JSON output contains one report per line, and watched CSV output has a single header. If a request fails, the previous state remains unchanged. Use separate state files for different wallets, networks or data options.
+
+The library exports the same functionality:
+
+```ts
+import { createWalletChangeTracker } from 'hyperliquid-positions-cli';
+
+const tracker = createWalletChangeTracker(
+  [process.env.HYPERLIQUID_ADDRESS ?? ''],
+  { stateFile: 'wallets.json', includeOrders: true, includeSpot: true },
+);
+const report = await tracker.poll();
+console.log(report.changes);
+```
+
+`diffWalletSnapshots()` compares two existing snapshots without network access. State files contain wallet addresses and account data and are created with owner-only permissions.
 
 ## HIP-3, spot, and coin names
 
