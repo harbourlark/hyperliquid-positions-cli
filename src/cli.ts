@@ -30,6 +30,11 @@ import {
 } from './liquidations.js';
 import { resolve } from 'node:path';
 import {
+  filterWalletPositions,
+  parsePositionFilters,
+  type PositionFilterOptions,
+} from './position-filter.js';
+import {
   createWalletChangeTracker,
   formatWalletChanges,
   validateWalletChangeOptions,
@@ -59,6 +64,7 @@ interface CliArgs {
   changes?: TrackWalletChangesOptions;
   liquidations?: boolean;
   includeCounterparty?: boolean;
+  positionFilters?: PositionFilterOptions;
 }
 
 function getVersion(): string {
@@ -93,7 +99,11 @@ Options:
   --history <period>     Show fills and funding history for a period (for example 24h, 7d, 2w)
   --since <time>         History start (UTC date, ISO timestamp or Unix milliseconds)
   --until <time>         History end (inclusive); use with --history or --since
-  --coin <coins>         Filter history by market (repeatable or comma-separated)
+  --coin <coins>         Filter history or current positions by market (repeatable or comma-separated)
+  --side <side>          Show current long or short positions only
+  --min-value <amount>   Show current positions worth at least this amount
+  --sort <field>         Sort current positions: notional | pnl | roe | margin | liquidation-distance
+  --limit <n>            Show at most N current positions per wallet
   --max-pages <n>        Maximum history pages per data source, fills and funding (default: 10)
   --events               Show individual fills and funding payments in history mode
   --liquidations         Show past liquidations from the ledger and fills (default: last 7 days)
@@ -126,6 +136,7 @@ export function parseArgs(argv: string[]): CliArgs {
   let liquidations = false;
   let includeCounterparty = false;
   let changesMode = false;
+  const positionInput: Parameters<typeof parsePositionFilters>[0] = {};
   const changeInput: Partial<Record<'--state' | '--record' | '--liquidation-alert' | '--account-change', string>> = {};
 
   // Accept --flag=value as well as --flag value.
@@ -162,6 +173,13 @@ export function parseArgs(argv: string[]): CliArgs {
         throw new UsageError(`${arg} can only be specified once.`);
       }
       historyInput[arg] = value;
+    } else if (arg === '--sort' || arg === '--side' || arg === '--min-value' || arg === '--limit') {
+      const value = tokens[++i];
+      if (value === undefined || value === '' || value.startsWith('--')) {
+        throw new UsageError(arg + ' requires a value.');
+      }
+      if (positionInput[arg] !== undefined) throw new UsageError(arg + ' can only be specified once.');
+      positionInput[arg] = value;
     } else if (arg === '--coin') {
       const value = tokens[++i] ?? '';
       const parts = value.split(',').map((part) => part.trim());
@@ -270,7 +288,9 @@ export function parseArgs(argv: string[]): CliArgs {
   if (!help && !version) {
     if (!historyMode) {
       if (historyCoins.length > 0 || events || historyInput['--max-pages'] !== undefined) {
-        throw new UsageError('--coin, --events and --max-pages require --history, --since, --until or --liquidations.');
+        if (events || historyInput['--max-pages'] !== undefined) {
+          throw new UsageError('--events and --max-pages require --history, --since, --until or --liquidations.');
+        }
       }
     } else {
       if (snapshotFlags.length > 0) {
@@ -342,7 +362,22 @@ export function parseArgs(argv: string[]): CliArgs {
     }
   }
 
+  let positionFilters: PositionFilterOptions | undefined;
+  if (!help && !version && !historyMode) {
+    try {
+      positionFilters = parsePositionFilters(positionInput, historyCoins);
+    } catch (error) {
+      throw new UsageError(error instanceof Error ? error.message : String(error));
+    }
+    if (changesMode && positionFilters) {
+      throw new UsageError('Position filters and sorting cannot be combined with --changes.');
+    }
+  } else if (!help && !version && Object.keys(positionInput).length > 0) {
+    throw new UsageError('--side, --min-value, --sort and --limit apply only to current positions.');
+  }
+
   return {
+    ...(positionFilters ? { positionFilters } : {}),
     ...(changes ? { changes } : {}),
     addresses, format, watchSec, risk, options, help, version,
     ...(history ? { history } : {}),
@@ -421,11 +456,15 @@ async function runOnce(args: CliArgs): Promise<void> {
     await runHistory(args);
     return;
   }
-  const snapshots = await fetchWalletSnapshots(args.addresses, args.options);
+  const originalSnapshots = await fetchWalletSnapshots(args.addresses, args.options);
+  const filters = args.positionFilters;
+  const snapshots = filters
+    ? originalSnapshots.map((snapshot) => filterWalletPositions(snapshot, filters))
+    : originalSnapshots;
 
   if (args.format === 'json') {
     if (args.risk) {
-      const portfolio = aggregatePortfolioRisk(snapshots);
+      const portfolio = aggregatePortfolioRisk(originalSnapshots);
       console.log(
         JSON.stringify(
           snapshots.length === 1
@@ -440,7 +479,7 @@ async function runOnce(args: CliArgs): Promise<void> {
     }
   } else if (args.format === 'csv') {
     if (args.risk) {
-      console.log(formatRiskSummaryCsv(snapshots.map((s) => summariseWalletRisk(s))));
+      console.log(formatRiskSummaryCsv(originalSnapshots.map((s) => summariseWalletRisk(s))));
     } else {
       console.log(formatSnapshotsCsv(snapshots));
     }
@@ -450,12 +489,12 @@ async function runOnce(args: CliArgs): Promise<void> {
       const snap = snapshots[i]!;
       console.log(formatSnapshotTable(snap));
       if (args.risk) {
-        console.log(formatRiskSummaryTable(summariseWalletRisk(snap)));
+        console.log(formatRiskSummaryTable(summariseWalletRisk(originalSnapshots[i]!)));
       }
     }
     if (args.risk && snapshots.length > 1) {
       console.log('\n' + '='.repeat(72) + '\n');
-      console.log(formatPortfolioRiskTable(aggregatePortfolioRisk(snapshots)));
+      console.log(formatPortfolioRiskTable(aggregatePortfolioRisk(originalSnapshots)));
     }
   }
 }

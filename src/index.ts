@@ -97,3 +97,8 @@ export {
   type LiquidationHistoryOptions,
   type LiquidationMarket,
 } from './liquidations.js';
+
+export {
+  filterWalletPositions,
+  type PositionFilterOptions,
+} from './position-filter.js';

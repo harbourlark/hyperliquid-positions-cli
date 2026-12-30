@@ -105,7 +105,7 @@ Addresses can be positional, passed with `--address`/`-a`, comma-separated, or m
 | `--history <period>` | off | Show account history for a past period, such as `30m`, `12h`, `7d` or `2w` |
 | `--since <time>` | | Show account history from this inclusive time; continues to now unless `--until` is set |
 | `--until <time>` | now | Inclusive end of account history; by itself, reads the preceding seven days |
-| `--coin <coins>` | all | Filter account history by market; repeatable or comma-separated |
+| `--coin <coins>` | all | Filter account history or current positions by market; repeatable or comma-separated |
 | `--max-pages <n>` | `10` | Maximum history requests separately for fills and funding (`1` to `100`) |
 | `--events` | off | Show individual fills and funding payments in history mode |
 | `--liquidations` | off | Show past liquidations; combine with history time and market filters. Defaults to the previous seven days |
@@ -393,6 +393,20 @@ console.log(report.fills, report.ledger, report.markets);
 ```
 
 For more Hyperliquid integrations, see [Siebly](https://siebly.io/) and [Siebly's exchange SDK catalogue](https://siebly.com/).
+
+## Filter and sort current positions
+
+```sh
+hyperliquid-positions 0x0000000000000000000000000000000000000001 --coin BTC,ETH --side long
+hyperliquid-positions 0x0000000000000000000000000000000000000001 --coin 'xyz:*' --min-value 100 --format json
+hyperliquid-positions 0x0000000000000000000000000000000000000001 --sort liquidation-distance --limit 3 --format csv
+```
+
+These options change only the displayed current positions. `--limit` applies separately to each wallet. Use a DEX name followed by `:*` to select every position on that HIP-3 DEX. Account totals, other requested account data and `--risk` analytics still cover the whole account. Filters also apply during `--watch`.
+
+`notional`, `pnl`, `roe` and `margin` sort from highest to lowest. `liquidation-distance` shows the positions closest to liquidation first, followed by positions without a liquidation price.
+
+Library users can call `filterWalletPositions(snapshot, { coins: ['BTC'], side: 'LONG', limit: 3 })`. It returns a new snapshot and leaves the original unchanged.
 
 ## Track wallet changes
 

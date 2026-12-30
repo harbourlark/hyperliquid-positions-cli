@@ -299,7 +299,6 @@ describe('account history', () => {
       ['--history', '7d', '--coin', 'BTC,'],
       ['--history', '7d', '--risk'],
       ['--history', '7d', '--watch', '5'],
-      ['--coin', 'BTC'],
       ['--events'],
     ];
     for (const args of invalid) assert.throws(() => parseArgs([WALLET, ...args]), { name: 'UsageError' });

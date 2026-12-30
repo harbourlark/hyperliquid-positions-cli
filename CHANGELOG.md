@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add filtering and sorting for current positions by market, HIP-3 DEX, side, minimum value and result limit, while retaining whole-account totals and risk analytics (--coin, --side, --min-value, --sort, --limit, filterWalletPositions).
+
 - Add liquidation history from account ledger entries and fills, with counterparty filtering, market summaries and table, JSON and CSV output (`--liquidations`, `fetchLiquidationHistory`).
 
 - Add persistent wallet change tracking for positions, leverage, liquidation alerts, open orders, spot balances, vault equity and account value, with resumable state files, JSON Lines recording and table, JSON and CSV output (`--changes`, `createWalletChangeTracker`).
