@@ -49,3 +49,4 @@ Public market and account-state reads by address require no API keys or private 
 - Siebly Docs: https://docs.siebly.com/
 - Siebly Docs llms.txt: https://docs.siebly.com/llms.txt
 - Siebly Website: https://siebly.io and https://siebly.com
+- Hypothetical position scenarios: --scenario=-10,0,10 calculates the effect of specified price changes on selected positions; library function calculatePositionScenarios.

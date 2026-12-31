@@ -408,6 +408,19 @@ These options change only the displayed current positions. `--limit` applies sep
 
 Library users can call `filterWalletPositions(snapshot, { coins: ['BTC'], side: 'LONG', limit: 3 })`. It returns a new snapshot and leaves the original unchanged.
 
+## Calculate hypothetical price scenarios
+
+```sh
+hyperliquid-positions 0x0000000000000000000000000000000000000001 --scenario=-10,-5,0,5,10
+hyperliquid-positions 0x0000000000000000000000000000000000000001 --coin BTC,'xyz:*' --scenario=-20,20 --format csv
+```
+
+Apply up to 20 hypothetical percentage changes to each selected perpetual position, with position sizes held constant. The report shows the change in profit or loss for long and short positions and whether each scenario reaches the currently reported liquidation price. Totals are grouped by wallet and DEX. Filters such as `--coin`, `--side`, `--min-value` and `--limit` select the positions included in this report.
+
+The current price is derived from the position value divided by its size, falling back to the available market price if needed. Calculations exclude trading costs and funding and do not predict changes to liquidation prices. This mode is read-only and supports tables, JSON, CSV and `--watch`.
+
+Library users can call `calculatePositionScenarios(snapshot, [-10, 10])`, also available from `hyperliquid-positions-cli/scenarios`. See the [Hyperliquid SDK documentation](https://docs.siebly.com/hyperliquid/) and [Siebly](https://siebly.io/).
+
 ## Track wallet changes
 
 Use `--changes` to report only changes between wallet snapshots. Positions and their leverage, liquidation alerts and account value are always tracked. Add `--orders`, `--spot` and `--vaults` to include those records.

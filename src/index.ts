@@ -102,3 +102,11 @@ export {
   filterWalletPositions,
   type PositionFilterOptions,
 } from './position-filter.js';
+
+export {
+  calculatePositionScenarios,
+  formatPositionScenarios,
+  parseScenarios,
+  type ScenarioPosition,
+  type WalletScenarioReport,
+} from './scenarios.js';

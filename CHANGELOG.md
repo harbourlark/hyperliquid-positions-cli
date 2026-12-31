@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add read-only hypothetical price scenarios for current positions, with per-DEX totals, reported liquidation thresholds and table, JSON and CSV output (`--scenario`, `calculatePositionScenarios`).
+
 - Add filtering and sorting for current positions by market, HIP-3 DEX, side, minimum value and result limit, while retaining whole-account totals and risk analytics (--coin, --side, --min-value, --sort, --limit, filterWalletPositions).
 
 - Add liquidation history from account ledger entries and fills, with counterparty filtering, market summaries and table, JSON and CSV output (`--liquidations`, `fetchLiquidationHistory`).

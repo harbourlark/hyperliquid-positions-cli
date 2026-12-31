@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { calculatePositionScenarios, formatPositionScenarios, parseScenarios } from './scenarios.js';
 import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { aggregatePortfolioRisk, summariseWalletRisk } from './analytics.js';
@@ -65,6 +66,7 @@ interface CliArgs {
   liquidations?: boolean;
   includeCounterparty?: boolean;
   positionFilters?: PositionFilterOptions;
+  scenarios?: number[];
 }
 
 function getVersion(): string {
@@ -108,6 +110,7 @@ Options:
   --events               Show individual fills and funding payments in history mode
   --liquidations         Show past liquidations from the ledger and fills (default: last 7 days)
   --include-counterparty Include fills where the wallet took the other side of a liquidation
+  --scenario <pcts>       Calculate hypothetical price changes in percent, e.g. --scenario=-10,0,10
   --changes              Show only changes to positions, liquidation risk, orders and balances
   --state <file>         Save change tracking state between runs (requires --changes)
   --record <file>        Append detected changes to a JSON Lines file (requires --changes)
@@ -134,6 +137,7 @@ export function parseArgs(argv: string[]): CliArgs {
   let events = false;
   const snapshotFlags: string[] = [];
   let liquidations = false;
+  let scenarioInput: string | undefined;
   let includeCounterparty = false;
   let changesMode = false;
   const positionInput: Parameters<typeof parsePositionFilters>[0] = {};
@@ -187,6 +191,11 @@ export function parseArgs(argv: string[]): CliArgs {
         throw new UsageError('--coin requires one or more comma-separated market names.');
       }
       historyCoins.push(...parts);
+    } else if (arg === '--scenario') {
+      const value = tokens[++i];
+      if (value === undefined || value === '' || value.startsWith('--')) throw new UsageError('--scenario requires percentage changes.');
+      if (scenarioInput !== undefined) throw new UsageError('--scenario can only be specified once.');
+      scenarioInput = value;
     } else if (arg === '--liquidations') {
       liquidations = true;
     } else if (arg === '--include-counterparty') {
@@ -376,7 +385,17 @@ export function parseArgs(argv: string[]): CliArgs {
     throw new UsageError('--side, --min-value, --sort and --limit apply only to current positions.');
   }
 
+  let scenarios: number[] | undefined;
+  if (scenarioInput !== undefined && !help && !version) {
+    if (historyMode || changesMode || snapshotFlags.length > 0) {
+      throw new UsageError('--scenario supports current-position filters, --watch, --testnet, --no-hip3 and output formats only.');
+    }
+    try { scenarios = parseScenarios(scenarioInput); }
+    catch (error) { throw new UsageError(error instanceof Error ? error.message : String(error)); }
+  }
+
   return {
+    ...(scenarios ? { scenarios } : {}),
     ...(positionFilters ? { positionFilters } : {}),
     ...(changes ? { changes } : {}),
     addresses, format, watchSec, risk, options, help, version,
@@ -461,6 +480,12 @@ async function runOnce(args: CliArgs): Promise<void> {
   const snapshots = filters
     ? originalSnapshots.map((snapshot) => filterWalletPositions(snapshot, filters))
     : originalSnapshots;
+
+  if (args.scenarios) {
+    const scenarios = args.scenarios;
+    console.log(formatPositionScenarios(snapshots.map((snapshot) => calculatePositionScenarios(snapshot, scenarios)), args.format));
+    return;
+  }
 
   if (args.format === 'json') {
     if (args.risk) {
