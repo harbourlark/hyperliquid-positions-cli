@@ -37,6 +37,11 @@
       "import": "./dist/scenarios.js",
       "default": "./dist/scenarios.js"
     },
+    "./order-history": {
+      "types": "./dist/order-history.d.ts",
+      "import": "./dist/order-history.js",
+      "default": "./dist/order-history.js"
+    },
     "./package.json": "./package.json"
   },
   "bin": {

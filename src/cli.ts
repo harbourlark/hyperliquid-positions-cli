@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { OrderHistoryUsageError, runOrderHistoryCli } from './order-history.js';
 import { calculatePositionScenarios, formatPositionScenarios, parseScenarios } from './scenarios.js';
 import { compareWalletPositions, formatWalletComparisons, loadSavedWalletSnapshots } from './compare.js';
 import { readFileSync, realpathSync } from 'node:fs';
@@ -87,6 +88,7 @@ function printHelp(): void {
 
 Usage:
   hyperliquid-positions <0xAddress> [0xAddress2 ...] [options]
+  hyperliquid-positions order-history <0xAddress> [0xAddress2 ...] [options]
 
 Options:
   --address, -a <addr>   Wallet address (repeatable or comma-separated)
@@ -584,6 +586,15 @@ async function runChanges(args: CliArgs): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  if (process.argv[2] === 'order-history') {
+    try {
+      await runOrderHistoryCli(process.argv.slice(3));
+    } catch (error) {
+      if (error instanceof OrderHistoryUsageError) throw new UsageError(error.message);
+      throw error;
+    }
+    return;
+  }
   const args = parseArgs(process.argv.slice(2));
 
   if (args.help) {

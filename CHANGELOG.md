@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add multi-wallet order history joined with recent fills, including cancellation and rejection reasons, partial fills, average execution prices, maker and taker quantities and market summaries (`order-history`, `fetchWalletOrderHistory`).
+
 - Add cross-wallet position comparison with market overlap, directional similarity and offline analysis of saved JSON snapshots (`--compare`, `--from-file`, `compareWalletPositions`).
 
 - Add read-only hypothetical price scenarios for current positions, with per-DEX totals, reported liquidation thresholds and table, JSON and CSV output (`--scenario`, `calculatePositionScenarios`).

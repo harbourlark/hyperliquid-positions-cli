@@ -18,6 +18,7 @@ Usage: `npx hyperliquid-positions-cli <0xAddress> [options]`. Flags: `--address`
 
 - `src/cli.ts`: CLI entry point (`hyperliquid-positions`) for inspecting Hyperliquid wallet positions, open orders, spot balances, fills, and vault deposits
 - `src/history.ts` and `src/history-format.ts`: Paginated account history for fills and funding payments (`fetchAccountHistory`, exported from `hyperliquid-positions-cli/history`)
+- `src/order-history.ts`: Multi-wallet order history joined with recent fills (`order-history`, `fetchWalletOrderHistory`)
 - `src/liquidations.ts`: Ledger and fill liquidation history (`fetchLiquidationHistory`)
 - `src/analytics.ts`: Margin utilisation, liquidation buffer, leverage, and net exposure calculations
 - `src/client.ts` and `src/clients.ts`: Read-only `@siebly/hyperliquid-api` client setup

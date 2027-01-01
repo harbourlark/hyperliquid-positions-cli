@@ -370,6 +370,30 @@ The table shows each market's fill count, volume, size-weighted average buy and 
 
 The tool follows Hyperliquid's overlapping page boundaries and removes duplicate records. If the page limit is reached, it returns the retrieved data with a warning, sets `complete` to `false` in JSON and CSV, and exits successfully. Increase `--max-pages` or choose a shorter range to retrieve the rest. Pages start at the earliest time, so a truncated report contains the earlier part of the range. Hyperliquid only provides the 10,000 most recent fills for a wallet.
 
+## Order history and executions
+
+```bash
+hyperliquid-positions order-history 0x7b7f72a28fe109fa703eeed7984f2a8a68fedee2
+hyperliquid-positions order-history 0xWalletA 0xWalletB --coin BTC,ETH --status cancelled,rejected --format csv > orders.csv
+hyperliquid-positions order-history 0xWalletA --partial --since 2026-12-01 --format json
+```
+
+The `order-history` command reads up to 2,000 recent order status changes per wallet through [`@siebly/hyperliquid-api`](https://docs.siebly.com/hyperliquid/) and keeps the latest state of each order. It matches those orders to up to 2,000 recent fills by market and order ID. Each report includes the original Hyperliquid status, time between order creation and the latest status change, average execution price, maker and taker quantities, closed PnL and summaries by market. Warnings identify limited responses and orders whose available fills do not account for the full executed size.
+
+`priceDifferenceBps` compares the average fill price with the order's limit price. A positive value means the buy filled above that price or the sell filled below it. Execution totals and closed PnL include only the fills returned by the API. JSON and CSV export every matching order; tables show up to 50 orders per wallet. Run `hyperliquid-positions order-history --help` for all filters.
+
+```typescript
+import { fetchWalletOrderHistory } from 'hyperliquid-positions-cli/order-history';
+
+const reports = await fetchWalletOrderHistory(['0x7b7f72a28fe109fa703eeed7984f2a8a68fedee2'], {
+  coins: ['BTC', 'ETH'],
+  statuses: ['filled', 'cancelled'],
+});
+```
+
+See the [Hyperliquid Order History API guide](https://docs.siebly.com/hyperliquid/guides/hyperliquid-order-history-api.html) for individual order lookups and local archives.
+
+
 ## Liquidation history
 
 Read a wallet's liquidations over the last 30 days, or export them for several wallets:

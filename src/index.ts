@@ -118,3 +118,16 @@ export {
   type PositionRelation,
   type WalletComparison,
 } from './compare.js';
+export {
+  fetchWalletOrderHistory,
+  analyseWalletOrders,
+  summariseWalletOrders,
+  orderStateGroup,
+  formatWalletOrderHistory,
+  type WalletOrderHistoryClient,
+  type WalletOrderHistoryOptions,
+  type WalletHistoricalOrder,
+  type WalletOrderHistorySummary,
+  type WalletOrderMarketSummary,
+  type WalletOrderHistory,
+} from './order-history.js';
