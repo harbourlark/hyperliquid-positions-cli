@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { calculatePositionScenarios, formatPositionScenarios, parseScenarios } from './scenarios.js';
+import { compareWalletPositions, formatWalletComparisons, loadSavedWalletSnapshots } from './compare.js';
 import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { aggregatePortfolioRisk, summariseWalletRisk } from './analytics.js';
@@ -67,6 +68,8 @@ interface CliArgs {
   includeCounterparty?: boolean;
   positionFilters?: PositionFilterOptions;
   scenarios?: number[];
+  compare?: boolean;
+  savedFiles?: string[];
 }
 
 function getVersion(): string {
@@ -111,6 +114,8 @@ Options:
   --liquidations         Show past liquidations from the ledger and fills (default: last 7 days)
   --include-counterparty Include fills where the wallet took the other side of a liquidation
   --scenario <pcts>       Calculate hypothetical price changes in percent, e.g. --scenario=-10,0,10
+  --compare              Compare other wallets with the first wallet (requires two or more wallets)
+  --from-file <file>     Read saved JSON snapshots offline (repeatable; requires --compare or --scenario)
   --changes              Show only changes to positions, liquidation risk, orders and balances
   --state <file>         Save change tracking state between runs (requires --changes)
   --record <file>        Append detected changes to a JSON Lines file (requires --changes)
@@ -140,6 +145,8 @@ export function parseArgs(argv: string[]): CliArgs {
   let scenarioInput: string | undefined;
   let includeCounterparty = false;
   let changesMode = false;
+  let compare = false;
+  const savedFiles: string[] = [];
   const positionInput: Parameters<typeof parsePositionFilters>[0] = {};
   const changeInput: Partial<Record<'--state' | '--record' | '--liquidation-alert' | '--account-change', string>> = {};
 
@@ -196,6 +203,12 @@ export function parseArgs(argv: string[]): CliArgs {
       if (value === undefined || value === '' || value.startsWith('--')) throw new UsageError('--scenario requires percentage changes.');
       if (scenarioInput !== undefined) throw new UsageError('--scenario can only be specified once.');
       scenarioInput = value;
+    } else if (arg === '--compare') {
+      compare = true;
+    } else if (arg === '--from-file') {
+      const value = tokens[++i];
+      if (value === undefined || value === '' || value.startsWith('--')) throw new UsageError('--from-file requires a JSON file.');
+      savedFiles.push(value);
     } else if (arg === '--liquidations') {
       liquidations = true;
     } else if (arg === '--include-counterparty') {
@@ -263,7 +276,7 @@ export function parseArgs(argv: string[]): CliArgs {
     }
   }
 
-  if (rawAddresses.length === 0 && process.env.HYPERLIQUID_ADDRESS) {
+  if (rawAddresses.length === 0 && savedFiles.length === 0 && process.env.HYPERLIQUID_ADDRESS) {
     for (const part of process.env.HYPERLIQUID_ADDRESS.split(',')) {
       if (part.trim()) rawAddresses.push(part.trim());
     }
@@ -271,7 +284,7 @@ export function parseArgs(argv: string[]): CliArgs {
 
   let addresses: string[] = [];
   if (!help && !version) {
-    if (rawAddresses.length === 0) {
+    if (rawAddresses.length === 0 && savedFiles.length === 0) {
       throw new UsageError('No wallet address provided. Pass a 0x... address or set HYPERLIQUID_ADDRESS.');
     }
     try {
@@ -394,7 +407,35 @@ export function parseArgs(argv: string[]): CliArgs {
     catch (error) { throw new UsageError(error instanceof Error ? error.message : String(error)); }
   }
 
+  if (!help && !version && (compare || savedFiles.length > 0)) {
+    if (compare) {
+      if (historyMode || changesMode || scenarioInput !== undefined || snapshotFlags.some((f) => f !== '--watch' && f !== '-w')) {
+        throw new UsageError('--compare supports current-position filters, --watch, --testnet, --no-hip3, --timeout, --from-file and output formats only.');
+      }
+      if (savedFiles.length === 0 && addresses.length < 2) {
+        throw new UsageError('--compare requires at least two different wallets.');
+      }
+    }
+    if (savedFiles.length > 0) {
+      if (!compare && scenarioInput === undefined) throw new UsageError('--from-file requires --compare or --scenario.');
+      if (rawAddresses.length > 0) throw new UsageError('--from-file cannot be combined with wallet addresses.');
+      const incompatible = argv.some((arg) => {
+        const flag = arg.split('=')[0] ?? '';
+        return ['--watch', '-w', '--testnet', '--no-hip3', '--timeout', '--address', '-a'].includes(flag);
+      });
+      if (incompatible) throw new UsageError('--from-file cannot be combined with wallet addresses, --watch, --testnet, --no-hip3 or --timeout.');
+      try {
+        const saved = loadSavedWalletSnapshots(savedFiles);
+        if (compare) compareWalletPositions(saved);
+      } catch (error) {
+        throw new UsageError(error instanceof Error ? error.message : String(error));
+      }
+    }
+  }
+
   return {
+    ...(compare ? { compare } : {}),
+    ...(savedFiles.length ? { savedFiles } : {}),
     ...(scenarios ? { scenarios } : {}),
     ...(positionFilters ? { positionFilters } : {}),
     ...(changes ? { changes } : {}),
@@ -475,11 +516,18 @@ async function runOnce(args: CliArgs): Promise<void> {
     await runHistory(args);
     return;
   }
-  const originalSnapshots = await fetchWalletSnapshots(args.addresses, args.options);
+  const originalSnapshots = args.savedFiles
+    ? loadSavedWalletSnapshots(args.savedFiles)
+    : await fetchWalletSnapshots(args.addresses, args.options);
   const filters = args.positionFilters;
   const snapshots = filters
     ? originalSnapshots.map((snapshot) => filterWalletPositions(snapshot, filters))
     : originalSnapshots;
+
+  if (args.compare) {
+    console.log(formatWalletComparisons(compareWalletPositions(snapshots), args.format));
+    return;
+  }
 
   if (args.scenarios) {
     const scenarios = args.scenarios;

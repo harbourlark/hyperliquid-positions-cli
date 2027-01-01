@@ -110,3 +110,11 @@ export {
   type ScenarioPosition,
   type WalletScenarioReport,
 } from './scenarios.js';
+export {
+  compareWalletPositions,
+  formatWalletComparisons,
+  loadSavedWalletSnapshots,
+  type ComparedPosition,
+  type PositionRelation,
+  type WalletComparison,
+} from './compare.js';

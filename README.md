@@ -14,6 +14,7 @@ Powered by [`@siebly/hyperliquid-api`](https://github.com/sieblyio/hyperliquid-a
 - Optional open orders (`--orders`), non-zero spot balances (`--spot`), active vault deposits (`--vaults`), and recent fills (`--fills <n>`)
 - Liquidation history (`--liquidations`): past market and backstop liquidations from fills and the account ledger, with separation of the wallet's own liquidations from counterparty fills
 - Account history (`--history`, `--since`, `--until`): automatically paginated fills and funding payments over a time range, with per-market and daily summaries of volume, average buy and sell prices, closed PnL and funding, plus CSV and JSON exports
+- Cross-wallet comparison (`--compare`): shared, opposing and wallet-specific positions, with offline analysis of saved JSON snapshots (`--from-file`)
 - Output as aligned terminal tables (`table`), structured `json`, or `csv`
 - Live polling mode (`--watch <seconds>`) with clean `SIGINT`/`SIGTERM` teardown, `--timeout <ms>`, and `--testnet` support
 - Full TypeScript library exports reusing `@siebly/hyperliquid-api` types with zero hardcoded URLs
@@ -420,6 +421,37 @@ Apply up to 20 hypothetical percentage changes to each selected perpetual positi
 The current price is derived from the position value divided by its size, falling back to the available market price if needed. Calculations exclude trading costs and funding and do not predict changes to liquidation prices. This mode is read-only and supports tables, JSON, CSV and `--watch`.
 
 Library users can call `calculatePositionScenarios(snapshot, [-10, 10])`, also available from `hyperliquid-positions-cli/scenarios`. See the [Hyperliquid SDK documentation](https://docs.siebly.com/hyperliquid/) and [Siebly](https://siebly.io/).
+
+## Compare positions across wallets
+
+Compare every wallet with the first address, which is the reference wallet:
+
+```bash
+hyperliquid-positions 0xWalletA 0xWalletB 0xWalletC --compare
+hyperliquid-positions 0xWalletA 0xWalletB --compare --coin BTC,ETH,'xyz:*' --format csv > comparison.csv
+hyperliquid-positions 0xWalletA 0xWalletB --compare --format json
+```
+
+Each market is classified as `same-side`, `opposite-side`, `reference-only` or `other-only`. HIP-3 markets remain separate from default DEX markets. Signed sizes are positive for long positions and negative for short positions; the size difference is the other wallet's signed size minus the reference wallet's signed size.
+
+Market overlap is the number of shared markets divided by the number of markets held by either wallet. Directional similarity compares the weight of each position within the selected positions of its wallet, counting only positions on the same side. It ranges from 0% to 100%, allowing wallets with different account sizes to be compared. Metrics are unavailable when there is no data to calculate them.
+
+Analyse saved snapshots without network access. `--from-file` accepts single-wallet and multi-wallet JSON exports, including `--risk` exports, and can be repeated:
+
+```bash
+hyperliquid-positions 0xWalletA 0xWalletB --format json > wallets.json
+hyperliquid-positions --compare --from-file wallets.json
+hyperliquid-positions --scenario=-10,10 --from-file wallets.json --format json
+```
+
+Comparison requires at least two different wallets on the same network. Use the same HIP-3 settings when collecting snapshots. Saved snapshots may have different timestamps, which are shown in the report. Wallets saved with filters contain only the positions included in that export. Filters supplied with `--compare` apply separately to each wallet before comparison.
+
+```typescript
+import { compareWalletPositions, loadSavedWalletSnapshots } from 'hyperliquid-positions-cli/compare';
+
+const reports = compareWalletPositions(loadSavedWalletSnapshots(['wallets.json']));
+console.log(reports);
+```
 
 ## Track wallet changes
 

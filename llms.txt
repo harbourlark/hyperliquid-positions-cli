@@ -22,6 +22,7 @@ Usage: `npx hyperliquid-positions-cli <0xAddress> [options]`. Flags: `--address`
 - `src/analytics.ts`: Margin utilisation, liquidation buffer, leverage, and net exposure calculations
 - `src/client.ts` and `src/clients.ts`: Read-only `@siebly/hyperliquid-api` client setup
 - `src/format.ts`: Terminal table and JSON output formatters
+- `src/compare.ts`: Cross-wallet position comparison and offline loading of saved JSON snapshots (`--compare`, `--from-file`)
 - `src/validation.ts`: Ethereum address and CLI flag validation
 - `src/index.ts`: Public TypeScript library exports
 

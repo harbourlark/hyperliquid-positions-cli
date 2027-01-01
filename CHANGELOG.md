@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add cross-wallet position comparison with market overlap, directional similarity and offline analysis of saved JSON snapshots (`--compare`, `--from-file`, `compareWalletPositions`).
+
 - Add read-only hypothetical price scenarios for current positions, with per-DEX totals, reported liquidation thresholds and table, JSON and CSV output (`--scenario`, `calculatePositionScenarios`).
 
 - Add filtering and sorting for current positions by market, HIP-3 DEX, side, minimum value and result limit, while retaining whole-account totals and risk analytics (--coin, --side, --min-value, --sort, --limit, filterWalletPositions).

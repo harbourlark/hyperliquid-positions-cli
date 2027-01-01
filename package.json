@@ -27,6 +27,11 @@
       "import": "./dist/history.js",
       "default": "./dist/history.js"
     },
+    "./compare": {
+      "types": "./dist/compare.d.ts",
+      "import": "./dist/compare.js",
+      "default": "./dist/compare.js"
+    },
     "./scenarios": {
       "types": "./dist/scenarios.d.ts",
       "import": "./dist/scenarios.js",
